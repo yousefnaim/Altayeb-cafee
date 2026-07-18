@@ -1,0 +1,367 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import type {
+  CartLine,
+  Category,
+  Customer,
+  PaymentStatus,
+  Product,
+  Sale,
+} from "./types";
+
+/** نتيجة شحن الرصيد — كم دين انسدّد تلقائياً والرصيد الجديد */
+export interface DepositResult {
+  settledDebt: number;
+  newBalance: number;
+}
+
+export interface NewSaleInput {
+  lines: CartLine[];
+  paymentStatus: PaymentStatus; // حالة الباقي بعد السحب من الرصيد
+  useWallet?: boolean; // اسحب من رصيد الزبون المدفوع مسبقاً
+  customerName?: string;
+  note?: string;
+}
+
+interface StoreValue {
+  categories: Category[];
+  products: Product[];
+  customers: Customer[];
+  sales: Sale[];
+  balances: Record<string, number>; // customerId → الرصيد الحالي
+  loading: boolean;
+  error: string | null;
+  // مبيعات
+  addSale: (input: NewSaleInput) => Promise<void>;
+  updateSale: (id: string, input: NewSaleInput) => Promise<void>;
+  deleteSale: (id: string) => Promise<void>;
+  settleCustomerDebt: (customerId: string) => Promise<void>;
+  // زبائن
+  addCustomer: (name: string, phone?: string) => Promise<void>;
+  updateCustomer: (
+    id: string,
+    data: { name: string; phone?: string }
+  ) => Promise<void>;
+  deleteCustomer: (id: string) => Promise<void>;
+  // شحن رصيد — بيسدّد الدين تلقائياً والباقي بيصير رصيد
+  addDeposit: (
+    customerId: string,
+    amount: number,
+    note?: string
+  ) => Promise<DepositResult>;
+  // تعديل الرصيد لقيمة محددة (تصحيح يدوي)
+  setCustomerBalance: (customerId: string, balance: number) => Promise<void>;
+  // منتجات
+  addProduct: (data: Omit<Product, "id" | "createdAt" | "updatedAt">) => Promise<void>;
+  updateProduct: (id: string, data: Partial<Product>) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  // فئات
+  addCategory: (data: Omit<Category, "id" | "createdAt">) => Promise<void>;
+  deleteCategory: (id: string) => Promise<void>;
+}
+
+const StoreContext = createContext<StoreValue | null>(null);
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+/** جلب JSON مع رمي خطأ عند الفشل */
+async function fetchJSON<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`فشل تحميل ${url}`);
+  return res.json();
+}
+
+/** إرسال تعديل (POST/PUT/PATCH/DELETE) مع رمي رسالة الخطأ من السيرفر */
+async function mutate(
+  url: string,
+  method: string,
+  body?: unknown
+): Promise<void> {
+  const res = await fetch(url, {
+    method,
+    headers: body ? JSON_HEADERS : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message ?? "حدث خطأ");
+  }
+}
+
+/** نفس mutate بس بترجّع جسم الرد (JSON) عند النجاح */
+async function mutateJSON<T>(
+  url: string,
+  method: string,
+  body?: unknown
+): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body ? JSON_HEADERS : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.message ?? "حدث خطأ");
+  }
+  return res.json() as Promise<T>;
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [balances, setBalances] = useState<Record<string, number>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadCategories = useCallback(async () => {
+    const data = await fetchJSON<Category[]>("/api/categories");
+    setCategories(Array.isArray(data) ? data : []);
+  }, []);
+  const loadProducts = useCallback(async () => {
+    const data = await fetchJSON<Product[]>("/api/products");
+    setProducts(Array.isArray(data) ? data : []);
+  }, []);
+  const loadCustomers = useCallback(async () => {
+    const data = await fetchJSON<Customer[]>("/api/customers");
+    setCustomers(Array.isArray(data) ? data : []);
+  }, []);
+  const loadSales = useCallback(async () => {
+    const data = await fetchJSON<Sale[]>("/api/sales");
+    setSales(Array.isArray(data) ? data : []);
+  }, []);
+  const loadBalances = useCallback(async () => {
+    const data = await fetchJSON<{ customerId: string; balance: number }[]>(
+      "/api/customers/balances"
+    );
+    const map: Record<string, number> = {};
+    if (Array.isArray(data)) {
+      for (const b of data) map[b.customerId] = b.balance;
+    }
+    setBalances(map);
+  }, []);
+
+  // التحميل الأولي
+  useEffect(() => {
+    (async () => {
+      try {
+        await Promise.all([
+          loadCategories(),
+          loadProducts(),
+          loadCustomers(),
+          loadSales(),
+          loadBalances(),
+        ]);
+      } catch {
+        setError("تعذّر تحميل البيانات — تأكد من إعداد قاعدة البيانات");
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [loadCategories, loadProducts, loadCustomers, loadSales, loadBalances]);
+
+  const addSale = useCallback(
+    async (input: NewSaleInput) => {
+      await mutate("/api/sales", "POST", {
+        items: input.lines.map((l) => ({
+          productId: l.product.id,
+          quantity: l.quantity,
+        })),
+        paymentStatus: input.paymentStatus,
+        useWallet: input.useWallet ?? false,
+        customerName: input.customerName,
+        note: input.note,
+      });
+      await Promise.all([loadSales(), loadCustomers(), loadBalances()]);
+    },
+    [loadSales, loadCustomers, loadBalances]
+  );
+
+  const updateSale = useCallback(
+    async (id: string, input: NewSaleInput) => {
+      await mutate(`/api/sales/${id}`, "PUT", {
+        items: input.lines.map((l) => ({
+          productId: l.product.id,
+          quantity: l.quantity,
+        })),
+        paymentStatus: input.paymentStatus,
+        customerName: input.customerName,
+        note: input.note,
+      });
+      await Promise.all([loadSales(), loadCustomers(), loadBalances()]);
+    },
+    [loadSales, loadCustomers, loadBalances]
+  );
+
+  const deleteSale = useCallback(
+    async (id: string) => {
+      await mutate(`/api/sales/${id}`, "DELETE");
+      await Promise.all([loadSales(), loadBalances()]);
+    },
+    [loadSales, loadBalances]
+  );
+
+  const settleCustomerDebt = useCallback(
+    async (customerId: string) => {
+      await mutate(`/api/customers/${customerId}/settle`, "PATCH");
+      await loadSales();
+    },
+    [loadSales]
+  );
+
+  const addCustomer = useCallback(
+    async (name: string, phone?: string) => {
+      await mutate("/api/customers", "POST", { name, phone });
+      await loadCustomers();
+    },
+    [loadCustomers]
+  );
+
+  const updateCustomer = useCallback(
+    async (id: string, data: { name: string; phone?: string }) => {
+      await mutate(`/api/customers/${id}`, "PATCH", data);
+      // الاسم اتغيّر بالفواتير كمان — أعد تحميل الزبائن والمبيعات
+      await Promise.all([loadCustomers(), loadSales()]);
+    },
+    [loadCustomers, loadSales]
+  );
+
+  const deleteCustomer = useCallback(
+    async (id: string) => {
+      await mutate(`/api/customers/${id}`, "DELETE");
+      await Promise.all([loadCustomers(), loadSales(), loadBalances()]);
+    },
+    [loadCustomers, loadSales, loadBalances]
+  );
+
+  const addDeposit = useCallback(
+    async (customerId: string, amount: number, note?: string) => {
+      const result = await mutateJSON<DepositResult>(
+        `/api/customers/${customerId}/deposit`,
+        "POST",
+        { amount, note }
+      );
+      // الشحن ممكن يسدّد ديون تلقائياً → أعد تحميل المبيعات كمان
+      await Promise.all([loadBalances(), loadSales()]);
+      return result;
+    },
+    [loadBalances, loadSales]
+  );
+
+  const setCustomerBalance = useCallback(
+    async (customerId: string, balance: number) => {
+      await mutate(`/api/customers/${customerId}/balance`, "PATCH", { balance });
+      await loadBalances();
+    },
+    [loadBalances]
+  );
+
+  const addProduct = useCallback(
+    async (data: Omit<Product, "id" | "createdAt" | "updatedAt">) => {
+      await mutate("/api/products", "POST", data);
+      await loadProducts();
+    },
+    [loadProducts]
+  );
+
+  const updateProduct = useCallback(
+    async (id: string, data: Partial<Product>) => {
+      await mutate(`/api/products/${id}`, "PUT", data);
+      await loadProducts();
+    },
+    [loadProducts]
+  );
+
+  const deleteProduct = useCallback(
+    async (id: string) => {
+      await mutate(`/api/products/${id}`, "DELETE");
+      await loadProducts();
+    },
+    [loadProducts]
+  );
+
+  const addCategory = useCallback(
+    async (data: Omit<Category, "id" | "createdAt">) => {
+      await mutate("/api/categories", "POST", data);
+      await loadCategories();
+    },
+    [loadCategories]
+  );
+
+  const deleteCategory = useCallback(
+    async (id: string) => {
+      await mutate(`/api/categories/${id}`, "DELETE");
+      await loadCategories();
+    },
+    [loadCategories]
+  );
+
+  const value = useMemo<StoreValue>(
+    () => ({
+      categories,
+      products,
+      customers,
+      sales,
+      balances,
+      loading,
+      error,
+      addSale,
+      updateSale,
+      deleteSale,
+      settleCustomerDebt,
+      addCustomer,
+      updateCustomer,
+      deleteCustomer,
+      addDeposit,
+      setCustomerBalance,
+      addProduct,
+      updateProduct,
+      deleteProduct,
+      addCategory,
+      deleteCategory,
+    }),
+    [
+      categories,
+      products,
+      customers,
+      sales,
+      balances,
+      loading,
+      error,
+      addSale,
+      updateSale,
+      deleteSale,
+      settleCustomerDebt,
+      addCustomer,
+      updateCustomer,
+      deleteCustomer,
+      addDeposit,
+      setCustomerBalance,
+      addProduct,
+      updateProduct,
+      deleteProduct,
+      addCategory,
+      deleteCategory,
+    ]
+  );
+
+  return (
+    <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
+  );
+}
+
+export function useStore() {
+  const ctx = useContext(StoreContext);
+  if (!ctx) throw new Error("useStore must be used inside <StoreProvider>");
+  return ctx;
+}

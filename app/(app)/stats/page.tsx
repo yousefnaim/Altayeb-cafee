@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { sumPurchaseCost } from "@/lib/inventory-stats";
+import { PAYMENT_METHODS } from "@/lib/payment-method";
+import { PaymentMethodBadge, PaymentMethodLogo } from "@/components/PaymentMethodBadge";
 import { computeStats, mergeProductStats } from "@/lib/stats";
 import { useStore } from "@/lib/store";
 import type { Purchase, Sale } from "@/lib/types";
@@ -206,6 +208,47 @@ export default function StatsPage() {
           tone="warning"
         />
       </div>
+
+      {/* التحصيل حسب طريقة الدفع */}
+      <Card>
+        <CardHeader>
+          <CardTitle>التحصيل حسب طريقة الدفع</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {PAYMENT_METHODS.map((m) => {
+              const s = stats.byMethod[m.value];
+              return (
+                <div
+                  key={m.value}
+                  className="rounded-[var(--radius)] border border-border p-3 text-center"
+                  style={{ background: `${m.color}0d` }}
+                >
+                  <div
+                    className="w-11 h-11 rounded-xl flex items-center justify-center mx-auto mb-2"
+                    style={{ background: `${m.color}1a` }}
+                  >
+                    <PaymentMethodLogo meta={m} size={24} />
+                  </div>
+                  <div className="text-sm font-bold text-foreground">
+                    {m.label}
+                  </div>
+                  <div
+                    className="text-2xl font-extrabold tabular-nums leading-tight mt-1"
+                    style={{ color: m.color }}
+                  >
+                    {formatNumber(s.count)}
+                  </div>
+                  <div className="text-xs text-muted-foreground">عملية</div>
+                  <div className="text-sm font-bold text-foreground mt-1 tabular-nums">
+                    {formatMoney(s.total)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
 
       {stats.salesCount === 0 ? (
         <Card className="p-12 text-center text-muted-foreground">
@@ -471,7 +514,7 @@ export default function StatsPage() {
                     </div>
 
                     {/* الإجمالي + الحالة */}
-                    <div className="text-left shrink-0">
+                    <div className="text-left shrink-0 flex flex-col items-end gap-1">
                       <div className="font-extrabold text-sm">
                         {formatMoney(s.total)}
                       </div>
@@ -479,6 +522,9 @@ export default function StatsPage() {
                         <Badge tone="success">مدفوع</Badge>
                       ) : (
                         <Badge tone="danger">دين</Badge>
+                      )}
+                      {s.paymentMethod && (
+                        <PaymentMethodBadge method={s.paymentMethod} />
                       )}
                     </div>
                   </div>

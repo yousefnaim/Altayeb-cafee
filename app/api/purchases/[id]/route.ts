@@ -21,7 +21,10 @@ export async function PUT(
   const data = parsed.data;
   const supabase = getSupabase();
 
-  const update: Record<string, unknown> = { quantity: data.quantity };
+  const update: Record<string, unknown> = {
+    quantity: data.quantity,
+    unit: data.unit,
+  };
 
   // التكلفة الإجمالية اتحسبت من سعر الوحدة × الكمية؛ لو ما في تكلفة نفرّغها
   if (data.unitCost !== undefined) {

@@ -37,12 +37,19 @@ export const saleInput = z.object({
       })
     )
     .min(1, "لازم صنف واحد على الأقل"),
-  // حالة الباقي بعد السحب من الرصيد (paid = كاش، debt = دين)
+  // حالة الباقي بعد السحب من الرصيد (paid = مدفوع، debt = دين)
   paymentStatus: z.enum(["paid", "debt"]),
+  // وسيلة الدفع النقدي — السيرفر يحسمها نهائياً (null للدين أو الرصيد الكامل)
+  paymentMethod: z.enum(["cash", "palpay", "jawwal", "bop"]).nullish(),
   // اسحب من رصيد الزبون المدفوع مسبقاً؛ السيرفر بيحسب المبلغ الفعلي
   useWallet: z.boolean().default(false),
   customerName: z.string().trim().optional(),
   note: z.string().trim().optional(),
+});
+
+// تسديد كامل ديون زبون — لازم نعرف وسيلة الدفع (كاش/بال باي/جوال باي/بنك فلسطين)
+export const settleInput = z.object({
+  paymentMethod: z.enum(["cash", "palpay", "jawwal", "bop"]),
 });
 
 // شحن رصيد لزبون — بيسدّد الدين المتبقّي تلقائياً والباقي بيصير رصيد
@@ -56,11 +63,14 @@ export const balanceSetInput = z.object({
   balance: z.number().nonnegative("الرصيد لازم يكون صفر أو أكثر"),
 });
 
+const purchaseUnitEnum = z.enum(["piece", "box", "carton"]).default("piece");
+
 export const purchaseInput = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("product"),
     productId: z.string().min(1, "المنتج مطلوب"),
     quantity: z.number().int().min(1, "الكمية لازم تكون ١ على الأقل"),
+    unit: purchaseUnitEnum,
     unitCost: z.number().nonnegative("التكلفة لازم تكون موجبة").optional(),
     note: z.string().trim().optional(),
   }),
@@ -68,14 +78,16 @@ export const purchaseInput = z.discriminatedUnion("kind", [
     kind: z.literal("material"),
     materialId: z.string().min(1, "المادة مطلوبة"),
     quantity: z.number().int().min(1, "الكمية لازم تكون ١ على الأقل"),
+    unit: purchaseUnitEnum,
     unitCost: z.number().nonnegative("التكلفة لازم تكون موجبة").optional(),
     note: z.string().trim().optional(),
   }),
 ]);
 
-// تعديل تسجيلة وارد — الصنف/النوع يظل كما هو، نعدّل الكمية/التكلفة/الملاحظة
+// تعديل تسجيلة وارد — الصنف/النوع يظل كما هو، نعدّل الكمية/الوحدة/التكلفة/الملاحظة
 export const purchaseUpdate = z.object({
   quantity: z.number().int().min(1, "الكمية لازم تكون ١ على الأقل"),
+  unit: purchaseUnitEnum,
   unitCost: z.number().nonnegative("التكلفة لازم تكون موجبة").optional(),
   note: z.string().trim().optional(),
 });

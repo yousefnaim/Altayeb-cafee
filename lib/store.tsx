@@ -13,6 +13,7 @@ import type {
   CartLine,
   Category,
   Customer,
+  PaymentMethod,
   PaymentStatus,
   Product,
   Sale,
@@ -27,6 +28,7 @@ export interface DepositResult {
 export interface NewSaleInput {
   lines: CartLine[];
   paymentStatus: PaymentStatus; // حالة الباقي بعد السحب من الرصيد
+  paymentMethod?: PaymentMethod | null; // وسيلة الدفع النقدي (السيرفر يحسمها)
   useWallet?: boolean; // اسحب من رصيد الزبون المدفوع مسبقاً
   customerName?: string;
   note?: string;
@@ -44,7 +46,10 @@ interface StoreValue {
   addSale: (input: NewSaleInput) => Promise<void>;
   updateSale: (id: string, input: NewSaleInput) => Promise<void>;
   deleteSale: (id: string) => Promise<void>;
-  settleCustomerDebt: (customerId: string) => Promise<void>;
+  settleCustomerDebt: (
+    customerId: string,
+    paymentMethod: PaymentMethod
+  ) => Promise<void>;
   // زبائن
   addCustomer: (name: string, phone?: string) => Promise<void>;
   updateCustomer: (
@@ -178,6 +183,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           quantity: l.quantity,
         })),
         paymentStatus: input.paymentStatus,
+        paymentMethod: input.paymentMethod ?? null,
         useWallet: input.useWallet ?? false,
         customerName: input.customerName,
         note: input.note,
@@ -195,6 +201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           quantity: l.quantity,
         })),
         paymentStatus: input.paymentStatus,
+        paymentMethod: input.paymentMethod ?? null,
         customerName: input.customerName,
         note: input.note,
       });
@@ -212,8 +219,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const settleCustomerDebt = useCallback(
-    async (customerId: string) => {
-      await mutate(`/api/customers/${customerId}/settle`, "PATCH");
+    async (customerId: string, paymentMethod: PaymentMethod) => {
+      await mutate(`/api/customers/${customerId}/settle`, "PATCH", {
+        paymentMethod,
+      });
       await loadSales();
     },
     [loadSales]

@@ -96,7 +96,8 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-  const { items, paymentStatus, useWallet, customerName, note } = parsed.data;
+  const { items, paymentStatus, paymentMethod, useWallet, customerName, note } =
+    parsed.data;
 
   // الدين أو السحب من الرصيد لازم اسم زبون معروف
   if ((paymentStatus === "debt" || useWallet) && !customerName?.trim()) {
@@ -155,6 +156,9 @@ export async function POST(req: Request) {
   const remainder = +(total - walletPaid).toFixed(2);
   // لو الرصيد غطّى الكل فالباقي «مدفوع»، وإلا حالة الباقي زي ما طلب العميل
   const finalStatus = remainder <= 0 ? "paid" : paymentStatus;
+  // طريقة الدفع تنطبق فقط لو في تحصيل نقدي فعلي الآن (باقي مدفوع > ٠)
+  const cashPaidNow = finalStatus === "paid" && remainder > 0;
+  const finalMethod = cashPaidNow ? paymentMethod ?? "cash" : null;
 
   const { data: sale, error } = await supabase
     .from("sales")
@@ -163,6 +167,7 @@ export async function POST(req: Request) {
       total,
       walletPaid,
       paymentStatus: finalStatus,
+      paymentMethod: finalMethod,
       customerId: customerId ?? null,
       customerName: trimmedName ?? null,
       note: note?.trim() || null,

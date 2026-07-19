@@ -9,9 +9,11 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Input } from "@/components/ui/Input";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { PAYMENT_METHODS } from "@/lib/payment-method";
+import { PaymentMethodLogo } from "@/components/PaymentMethodBadge";
 import { getDebtSummaries, outstandingDebtTotal, type DebtSummary, type StatsRange } from "@/lib/stats";
 import { useStore } from "@/lib/store";
-import type { Sale } from "@/lib/types";
+import type { PaymentMethod, Sale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   CheckCircle2,
@@ -79,6 +81,8 @@ export default function DebtsPage() {
 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [toSettle, setToSettle] = useState<DebtSummary | null>(null);
+  // وسيلة الدفع المختارة عند السداد
+  const [settleMethod, setSettleMethod] = useState<PaymentMethod>("cash");
 
   function phoneOf(customerId: string) {
     return customers.find((c) => c.id === customerId)?.phone;
@@ -90,7 +94,7 @@ export default function DebtsPage() {
     if (!toSettle) return;
     setSettling(true);
     try {
-      await settleCustomerDebt(toSettle.customerId);
+      await settleCustomerDebt(toSettle.customerId, settleMethod);
       toast(`تم تسديد دين ${toSettle.customerName} بالكامل`, "success");
       setToSettle(null);
       await load();
@@ -222,7 +226,10 @@ export default function DebtsPage() {
                   </div>
                   <Button
                     variant="success"
-                    onClick={() => setToSettle(d)}
+                    onClick={() => {
+                      setSettleMethod("cash");
+                      setToSettle(d);
+                    }}
                     className="shrink-0"
                   >
                     <CheckCircle2 size={18} /> تم السداد
@@ -321,6 +328,32 @@ export default function DebtsPage() {
             <p className="text-sm text-muted-foreground bg-muted rounded-lg p-3">
               رح تتحوّل كل فواتيره ({toSettle.salesCount}) لـ «مدفوع».
             </p>
+
+            {/* وسيلة الدفع */}
+            <div className="space-y-1.5">
+              <div className="text-sm font-semibold text-foreground">
+                طريقة الدفع
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {PAYMENT_METHODS.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    onClick={() => setSettleMethod(m.value)}
+                    className={cn(
+                      "flex items-center justify-center gap-2 h-11 rounded-[var(--radius)] font-bold border-2 transition-all text-sm",
+                      settleMethod === m.value
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:bg-muted"
+                    )}
+                  >
+                    <PaymentMethodLogo meta={m} size={20} />
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex gap-2">
               <Button
                 variant="secondary"

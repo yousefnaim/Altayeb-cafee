@@ -3,6 +3,7 @@
 import { ExportButton } from "@/components/ExportButton";
 import { Pagination } from "@/components/Pagination";
 import { SaleDetailModal } from "@/components/SaleDetailModal";
+import { PaymentMethodBadge } from "@/components/PaymentMethodBadge";
 import { SaleRowSkeleton } from "@/components/skeletons/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
@@ -199,13 +200,18 @@ export default function SalesPage() {
                   {formatDateTime(s.createdAt)}
                 </div>
               </div>
-              <div className="text-left shrink-0">
+              <div className="text-left shrink-0 flex flex-col items-end gap-1">
                 <div className="font-extrabold">{formatMoney(s.total)}</div>
-                {s.paymentStatus === "paid" ? (
-                  <Badge tone="success">مدفوع</Badge>
-                ) : (
-                  <Badge tone="danger">دين</Badge>
-                )}
+                <div className="flex items-center gap-1 flex-wrap justify-end">
+                  {s.paymentStatus === "paid" ? (
+                    <Badge tone="success">مدفوع</Badge>
+                  ) : (
+                    <Badge tone="danger">دين</Badge>
+                  )}
+                  {s.paymentMethod && (
+                    <PaymentMethodBadge method={s.paymentMethod} />
+                  )}
+                </div>
               </div>
             </Card>
           ))}

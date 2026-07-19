@@ -1,5 +1,5 @@
 import { ammanDayBounds } from "./sales-filters";
-import type { Category, Product, Sale } from "./types";
+import type { Category, PaymentMethod, Product, Sale } from "./types";
 import { owedRemainder, saleCollected, walletPaidOf } from "./wallet";
 
 /* ============ الديون ============ */
@@ -228,6 +228,14 @@ export interface DayStat {
   total: number;
 }
 
+/** تحصيل طريقة دفع: عدد العمليات والمبلغ النقدي المحصّل بها */
+export interface MethodStat {
+  count: number;
+  total: number;
+}
+
+export type MethodStats = Record<PaymentMethod, MethodStat>;
+
 export interface Stats {
   salesCount: number;
   itemsCount: number;
@@ -235,10 +243,20 @@ export interface Stats {
   totalPaid: number; // المحصّل فعلياً (كاش + مسحوب من الرصيد)
   totalDebt: number; // ديون غير مسددة ضمن الفترة (الباقي بعد الرصيد)
   fromWallet: number; // المسحوب من أرصدة الزبائن ضمن الفترة
+  byMethod: MethodStats; // تحصيل نقدي حسب وسيلة الدفع (كاش/بال باي/جوال باي/بنك فلسطين)
   perProduct: ProductStat[];
   perCategory: CategoryStat[];
   overTime: DayStat[];
   topProduct: ProductStat | null;
+}
+
+function emptyMethodStats(): MethodStats {
+  return {
+    cash: { count: 0, total: 0 },
+    palpay: { count: 0, total: 0 },
+    jawwal: { count: 0, total: 0 },
+    bop: { count: 0, total: 0 },
+  };
 }
 
 function dayKey(iso: string): string {
@@ -267,12 +285,21 @@ export function computeStats(
   let totalPaid = 0;
   let totalDebt = 0;
   let fromWallet = 0;
+  const byMethod = emptyMethodStats();
 
   for (const sale of sales) {
     totalAll += sale.total;
     totalPaid += saleCollected(sale);
     totalDebt += owedRemainder(sale);
     fromWallet += walletPaidOf(sale);
+
+    // المبلغ المحصّل نقداً الآن (الكل ناقص الدين والمسحوب من الرصيد)
+    const cashPaid = +(saleCollected(sale) - walletPaidOf(sale)).toFixed(2);
+    if (sale.paymentMethod && cashPaid > 0) {
+      const m = byMethod[sale.paymentMethod];
+      m.count += 1;
+      m.total = +(m.total + cashPaid).toFixed(2);
+    }
 
     perDayMap.set(
       dayKey(sale.createdAt),
@@ -328,6 +355,7 @@ export function computeStats(
     totalPaid: +totalPaid.toFixed(2),
     totalDebt: +totalDebt.toFixed(2),
     fromWallet: +fromWallet.toFixed(2),
+    byMethod,
     perProduct,
     perCategory,
     overTime,

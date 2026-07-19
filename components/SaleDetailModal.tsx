@@ -6,8 +6,16 @@ import { Input, Label, Textarea } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { formatDateTime, formatMoney } from "@/lib/format";
+import { PAYMENT_METHODS } from "@/lib/payment-method";
+import { PaymentMethodBadge, PaymentMethodLogo } from "@/components/PaymentMethodBadge";
 import { useStore } from "@/lib/store";
-import type { CartLine, PaymentStatus, Product, Sale } from "@/lib/types";
+import type {
+  CartLine,
+  PaymentMethod,
+  PaymentStatus,
+  Product,
+  Sale,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Banknote, Minus, Plus, Trash2, Wallet } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -50,6 +58,7 @@ export function SaleDetailModal({ sale, onClose, onChanged }: Props) {
 
   const [cart, setCart] = useState<CartLine[]>([]);
   const [payment, setPayment] = useState<PaymentStatus>("paid");
+  const [instrument, setInstrument] = useState<PaymentMethod>("cash");
   const [customerName, setCustomerName] = useState("");
   const [note, setNote] = useState("");
   const [addProductId, setAddProductId] = useState("");
@@ -64,6 +73,7 @@ export function SaleDetailModal({ sale, onClose, onChanged }: Props) {
     setConfirmDelete(false);
     setCart(saleToCartLines(sale, products));
     setPayment(sale.paymentStatus);
+    setInstrument(sale.paymentMethod ?? "cash");
     setCustomerName(sale.customerName ?? "");
     setNote(sale.note ?? "");
     setAddProductId("");
@@ -73,6 +83,10 @@ export function SaleDetailModal({ sale, onClose, onChanged }: Props) {
     () => +cart.reduce((s, l) => s + l.product.price * l.quantity, 0).toFixed(2),
     [cart]
   );
+
+  // في تحصيل نقدي فعلي؟ (مدفوع وباقٍ بعد الرصيد > ٠) → نختار الوسيلة
+  const walletPaid = Math.min(sale?.walletPaid ?? 0, total);
+  const editCashPaidNow = payment === "paid" && +(total - walletPaid).toFixed(2) > 0;
 
   const activeProducts = useMemo(
     () => products.filter((p) => p.isActive),
@@ -128,6 +142,7 @@ export function SaleDetailModal({ sale, onClose, onChanged }: Props) {
       await updateSale(sale.id, {
         lines: cart,
         paymentStatus: payment,
+        paymentMethod: editCashPaidNow ? instrument : null,
         customerName: customerName.trim() || undefined,
         note: note.trim() || undefined,
       });
@@ -176,7 +191,10 @@ export function SaleDetailModal({ sale, onClose, onChanged }: Props) {
                   {formatDateTime(sale.createdAt)}
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                {sale.paymentMethod && (
+                  <PaymentMethodBadge method={sale.paymentMethod} />
+                )}
                 {(sale.walletPaid ?? 0) > 0 && (
                   <Badge tone="primary">من الرصيد</Badge>
                 )}
@@ -371,6 +389,30 @@ export function SaleDetailModal({ sale, onClose, onChanged }: Props) {
                 </button>
               </div>
             </div>
+
+            {editCashPaidNow && (
+              <div>
+                <Label>وسيلة الدفع</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAYMENT_METHODS.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setInstrument(m.value)}
+                      className={cn(
+                        "flex items-center justify-center gap-2 h-11 rounded-[var(--radius)] border font-semibold transition-colors text-sm",
+                        instrument === m.value
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      )}
+                    >
+                      <PaymentMethodLogo meta={m} size={18} />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {(payment === "debt" || customerName) && (
               <div>

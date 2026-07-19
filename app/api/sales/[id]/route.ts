@@ -39,7 +39,8 @@ export async function PUT(
       { status: 400 }
     );
   }
-  const { items, paymentStatus, customerName, note } = parsed.data;
+  const { items, paymentStatus, paymentMethod, customerName, note } =
+    parsed.data;
 
   if (paymentStatus === "debt" && !customerName?.trim()) {
     return NextResponse.json({ message: "لازم اسم الزبون للدين" }, { status: 400 });
@@ -93,6 +94,9 @@ export async function PUT(
   const walletPaid = +Math.min(existing.walletPaid ?? 0, total).toFixed(2);
   const remainder = +(total - walletPaid).toFixed(2);
   const finalStatus = remainder <= 0 ? "paid" : paymentStatus;
+  // طريقة الدفع تنطبق فقط لو في تحصيل نقدي فعلي الآن (باقي مدفوع > ٠)
+  const cashPaidNow = finalStatus === "paid" && remainder > 0;
+  const finalMethod = cashPaidNow ? paymentMethod ?? "cash" : null;
 
   const { data: sale, error } = await supabase
     .from("sales")
@@ -101,6 +105,7 @@ export async function PUT(
       total,
       walletPaid,
       paymentStatus: finalStatus,
+      paymentMethod: finalMethod,
       customerName: trimmedName ?? null,
       note: note?.trim() || null,
       customerId: customerId ?? null,

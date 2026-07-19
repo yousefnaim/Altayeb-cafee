@@ -9,8 +9,10 @@ import { useToast } from "@/components/ui/Toast";
 import { CURRENCY } from "@/lib/config";
 import { customerNameKey } from "@/lib/customer-name";
 import { formatMoney } from "@/lib/format";
+import { PAYMENT_METHODS } from "@/lib/payment-method";
+import { PaymentMethodLogo } from "@/components/PaymentMethodBadge";
 import { useStore } from "@/lib/store";
-import type { CartLine, PaymentStatus, Product } from "@/lib/types";
+import type { CartLine, PaymentMethod, PaymentStatus, Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   Banknote,
@@ -40,6 +42,8 @@ export default function SellPage() {
   const [payment, setPayment] = useState<PayMethod>("paid");
   // حالة الباقي لما الرصيد ما يغطّي كل السلة (كاش أو دين)
   const [walletRemainder, setWalletRemainder] = useState<PaymentStatus>("paid");
+  // وسيلة الدفع النقدي (كاش / بال باي / جوال باي / بنك فلسطين)
+  const [instrument, setInstrument] = useState<PaymentMethod>("cash");
   const [customerName, setCustomerName] = useState("");
   const [note, setNote] = useState("");
   const [showNote, setShowNote] = useState(false);
@@ -96,6 +100,10 @@ export default function SellPage() {
   const walletPart =
     method === "wallet" ? +Math.min(balance, total).toFixed(2) : 0;
   const remainder = +(total - walletPart).toFixed(2);
+  // في تحصيل نقدي فعلي الآن؟ (بيع مدفوع، أو باقي رصيد مدفوع كاش) → نختار الوسيلة
+  const cashPaidNow =
+    method === "paid" ||
+    (method === "wallet" && remainder > 0 && walletRemainder === "paid");
 
   function addToCart(product: Product) {
     setCart((prev) => {
@@ -138,6 +146,7 @@ export default function SellPage() {
     setShowNote(false);
     setPayment("paid");
     setWalletRemainder("paid");
+    setInstrument("cash");
   }
 
   const [saving, setSaving] = useState(false);
@@ -165,6 +174,8 @@ export default function SellPage() {
       await addSale({
         lines: cart,
         paymentStatus: apiStatus,
+        // الوسيلة تُرسل فقط لما في تحصيل نقدي الآن (السيرفر بيحسمها نهائياً)
+        paymentMethod: cashPaidNow ? instrument : null,
         useWallet,
         customerName: label || undefined,
         note: note.trim() || undefined,
@@ -469,6 +480,31 @@ export default function SellPage() {
                   بينزل كامل المبلغ ({formatMoney(total)}) من الرصيد
                 </div>
               )
+            )}
+
+            {/* وسيلة الدفع النقدي — تظهر فقط لما في تحصيل نقدي الآن */}
+            {cashPaidNow && (
+              <div className="space-y-1.5">
+                <Label>طريقة الدفع</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {PAYMENT_METHODS.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      onClick={() => setInstrument(m.value)}
+                      className={cn(
+                        "flex items-center justify-center gap-2 h-11 rounded-[var(--radius)] font-bold border-2 transition-all text-sm",
+                        instrument === m.value
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border text-muted-foreground hover:bg-muted"
+                      )}
+                    >
+                      <PaymentMethodLogo meta={m} size={20} />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             {showNote ? (

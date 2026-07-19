@@ -1,4 +1,11 @@
-import type { Material, Product, Purchase, PurchaseKind, Sale } from "./types";
+import type {
+  Material,
+  Product,
+  Purchase,
+  PurchaseKind,
+  PurchaseUnit,
+  Sale,
+} from "./types";
 
 export interface InventoryItemRow {
   key: string;
@@ -6,6 +13,7 @@ export interface InventoryItemRow {
   name: string;
   inQty: number;
   inCost: number;
+  unit: PurchaseUnit | null; // الوحدة لو كل الوارد بنفسها، وإلا null (مختلطة)
 }
 
 export interface InventorySoldRow {
@@ -65,6 +73,7 @@ export function computeInventoryStats(
           name: prod?.name ?? p.itemName,
           inQty: 0,
           inCost: 0,
+          unit: p.unit,
         };
       } else {
         const mat = p.materialId ? materialMap.get(p.materialId) : undefined;
@@ -74,10 +83,13 @@ export function computeInventoryStats(
           name: mat?.name ?? p.itemName,
           inQty: 0,
           inCost: 0,
+          unit: p.unit,
         };
       }
       itemRows.set(key, row);
     }
+    // لو تسجيلات الصنف بوحدات مختلفة → نعرض رقم مجرّد (unit = null)
+    if (row.unit !== null && row.unit !== p.unit) row.unit = null;
     row.inQty += p.quantity;
     const cost = p.totalCost ?? 0;
     row.inCost = +(row.inCost + cost).toFixed(2);

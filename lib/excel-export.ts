@@ -1,5 +1,7 @@
 import ExcelJS from "exceljs";
 import { CURRENCY } from "./config";
+import { PAYMENT_METHODS, paymentMethodLabel } from "./payment-method";
+import { purchaseUnitLabel } from "./purchase-unit";
 import {
   computeStats,
   getCustomerSummaries,
@@ -94,6 +96,7 @@ export async function buildSalesWorkbook(sales: Sale[]): Promise<Buffer> {
     { header: "الوقت", key: "time", width: 11 },
     { header: "الزبون", key: "customer", width: 20 },
     { header: "الحالة", key: "status", width: 10 },
+    { header: "طريقة الدفع", key: "method", width: 12 },
     { header: "المنتجات", key: "items", width: 45 },
     { header: "عدد القطع", key: "qty", width: 11 },
     { header: "الإجمالي", key: "total", width: 14 },
@@ -109,6 +112,7 @@ export async function buildSalesWorkbook(sales: Sale[]): Promise<Buffer> {
       time: ammanTime(s.createdAt),
       customer: s.customerName || "زبون عابر",
       status: s.paymentStatus === "paid" ? "مدفوع" : "دين",
+      method: paymentMethodLabel(s.paymentMethod) || "—",
       items: itemsText(s),
       qty,
       total: s.total,
@@ -145,6 +149,7 @@ export async function buildPurchasesWorkbook(
     { header: "الصنف", key: "item", width: 24 },
     { header: "النوع", key: "kind", width: 12 },
     { header: "الكمية", key: "qty", width: 10 },
+    { header: "الوحدة", key: "unitName", width: 10 },
     { header: "تكلفة الوحدة", key: "unit", width: 14 },
     { header: "الإجمالي", key: "total", width: 14 },
     { header: "ملاحظة", key: "note", width: 24 },
@@ -159,6 +164,7 @@ export async function buildPurchasesWorkbook(
       item: p.itemName,
       kind: p.kind === "product" ? "منتج" : "مادة خام",
       qty: p.quantity,
+      unitName: purchaseUnitLabel(p.unit),
       unit: p.unitCost ?? null,
       total: p.totalCost ?? null,
       note: p.note || "",
@@ -314,6 +320,15 @@ export async function buildStatsWorkbook(
   for (const r of rows) {
     const row = summary.addRow({ label: r.label, value: r.value });
     if (r.fmt) row.getCell("value").numFmt = MONEY_FMT;
+  }
+
+  // تحصيل حسب طريقة الدفع (عدد العمليات + المبلغ)
+  summary.addRow({});
+  for (const m of PAYMENT_METHODS) {
+    const s = stats.byMethod[m.value];
+    summary.addRow({ label: `${m.label} — عدد`, value: s.count });
+    const amt = summary.addRow({ label: `${m.label} — مبلغ`, value: s.total });
+    amt.getCell("value").numFmt = MONEY_FMT;
   }
 
   // حسب المنتج

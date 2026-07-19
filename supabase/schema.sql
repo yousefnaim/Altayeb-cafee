@@ -67,6 +67,8 @@ create table if not exists sales (
   total           double precision not null,
   "walletPaid"    double precision not null default 0 check ("walletPaid" >= 0),
   "paymentStatus" text not null check ("paymentStatus" in ('paid','debt')),
+  "paymentMethod" text check ("paymentMethod" is null
+                    or "paymentMethod" in ('cash','palpay','jawwal','bop')),
   "customerId"    uuid references customers(id),
   "customerName"  text,
   note            text,
@@ -75,8 +77,13 @@ create table if not exists sales (
 );
 create index if not exists sales_created_idx  on sales("createdAt" desc);
 create index if not exists sales_status_idx   on sales("paymentStatus");
+create index if not exists sales_method_idx   on sales("paymentMethod");
 create index if not exists sales_custname_idx on sales("customerName");
 create index if not exists sales_custid_idx   on sales("customerId");
+
+-- ترقية جداول موجودة مسبقاً: أضف عمود طريقة الدفع لو مش موجود (idempotent)
+alter table sales add column if not exists "paymentMethod" text
+  check ("paymentMethod" is null or "paymentMethod" in ('cash','palpay','jawwal','bop'));
 
 -- شحنات الرصيد (أمانة) — الرصيد نفسه محسوب لا مخزّن
 create table if not exists deposits (
@@ -97,6 +104,8 @@ create table if not exists purchases (
   "materialId" uuid references materials(id),
   "itemName"   text not null,
   quantity     integer not null check (quantity >= 1),
+  unit         text not null default 'piece'
+                 check (unit in ('piece','box','carton')),
   "unitCost"   double precision check ("unitCost" >= 0),
   "totalCost"  double precision check ("totalCost" >= 0),
   note         text,
@@ -106,6 +115,10 @@ create index if not exists purchases_created_idx  on purchases("createdAt" desc)
 create index if not exists purchases_kind_idx      on purchases(kind);
 create index if not exists purchases_product_idx   on purchases("productId");
 create index if not exists purchases_material_idx  on purchases("materialId");
+
+-- ترقية جداول موجودة مسبقاً: أضف عمود وحدة العدّ لو مش موجود (idempotent)
+alter table purchases add column if not exists unit text not null default 'piece'
+  check (unit in ('piece','box','carton'));
 
 -- ==================== تحديث updatedAt تلقائياً =============================
 

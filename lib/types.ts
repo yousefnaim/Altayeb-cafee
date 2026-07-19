@@ -36,6 +36,9 @@ export interface Customer {
 
 export type PaymentStatus = "paid" | "debt";
 
+/** وسيلة الدفع النقدي — مستقلة عن حالة الدفع (paid/debt) */
+export type PaymentMethod = "cash" | "palpay" | "jawwal" | "bop";
+
 /** بند داخل الفاتورة — نسخة من بيانات المنتج وقت البيع (snapshot) */
 export interface SaleItem {
   productId: string;
@@ -51,6 +54,7 @@ export interface Sale {
   total: number;
   walletPaid?: number; // الجزء المغطّى من رصيد الزبون (٠ للبيوع العادية)
   paymentStatus: PaymentStatus; // حالة الباقي (total − walletPaid)
+  paymentMethod?: PaymentMethod | null; // وسيلة الدفع النقدي (null للدين أو الرصيد الكامل)
   customerId?: string;
   customerName?: string;
   note?: string;
@@ -76,6 +80,9 @@ export interface CartLine {
 /** تسجيل وارد (منتج للبيع أو مادة خام) */
 export type PurchaseKind = "product" | "material";
 
+/** وحدة عدّ الوارد — قطعة / صندوق / كرتونة */
+export type PurchaseUnit = "piece" | "box" | "carton";
+
 export interface Purchase {
   id: string;
   kind: PurchaseKind;
@@ -83,6 +90,7 @@ export interface Purchase {
   materialId?: string;
   itemName: string;
   quantity: number;
+  unit: PurchaseUnit; // وحدة العدّ (piece للتسجيلات القديمة)
   unitCost?: number;
   totalCost?: number;
   note?: string;

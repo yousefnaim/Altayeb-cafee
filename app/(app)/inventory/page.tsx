@@ -13,8 +13,15 @@ import { useToast } from "@/components/ui/Toast";
 import { CURRENCY } from "@/lib/config";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { computeInventoryStats } from "@/lib/inventory-stats";
+import { PURCHASE_UNITS, formatUnitQty } from "@/lib/purchase-unit";
 import { useStore } from "@/lib/store";
-import type { Material, Purchase, PurchaseKind, Sale } from "@/lib/types";
+import type {
+  Material,
+  Purchase,
+  PurchaseKind,
+  PurchaseUnit,
+  Sale,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   ArrowDownToLine,
@@ -50,6 +57,7 @@ export default function InventoryPage() {
   const [kind, setKind] = useState<PurchaseKind>("product");
   const [itemId, setItemId] = useState("");
   const [quantity, setQuantity] = useState("");
+  const [unit, setUnit] = useState<PurchaseUnit>("piece");
   const [totalCost, setTotalCost] = useState("");
   const [note, setNote] = useState("");
 
@@ -64,6 +72,7 @@ export default function InventoryPage() {
   // تعديل / حذف تسجيلة وارد
   const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
   const [editQty, setEditQty] = useState("");
+  const [editUnit, setEditUnit] = useState<PurchaseUnit>("piece");
   const [editTotalCost, setEditTotalCost] = useState("");
   const [editNote, setEditNote] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
@@ -147,9 +156,10 @@ export default function InventoryPage() {
     }
   }, [itemOptions, itemId]);
 
-  // اقتراح التكلفة الإجمالية للمنتج (سعر الوحدة × الكمية) — فقط بعد إدخال كمية
+  // اقتراح التكلفة الإجمالية للمنتج (تكلفة القطعة × الكمية) — بس لما العدّ بالقطعة
   useEffect(() => {
-    if (kind !== "product" || !itemId || !quantity.trim()) return;
+    if (kind !== "product" || unit !== "piece" || !itemId || !quantity.trim())
+      return;
     const prod = activeProducts.find((p) => p.id === itemId);
     if (prod?.cost != null) {
       const qty = Number.parseInt(quantity, 10);
@@ -157,7 +167,7 @@ export default function InventoryPage() {
         setTotalCost(String(+(prod.cost * qty).toFixed(2)));
       }
     }
-  }, [kind, itemId, activeProducts, quantity]);
+  }, [kind, unit, itemId, activeProducts, quantity]);
 
   const stats = useMemo(
     () => computeInventoryStats(purchases, sales, materials, products),
@@ -295,6 +305,7 @@ export default function InventoryPage() {
               kind: "product" as const,
               productId: itemId,
               quantity: qty,
+              unit,
               unitCost: unitCostValue,
               note: note.trim() || undefined,
             }
@@ -302,6 +313,7 @@ export default function InventoryPage() {
               kind: "material" as const,
               materialId: itemId,
               quantity: qty,
+              unit,
               unitCost: unitCostValue,
               note: note.trim() || undefined,
             };
@@ -318,6 +330,7 @@ export default function InventoryPage() {
       toast("تم تسجيل الوارد");
       setItemId("");
       setQuantity("");
+      setUnit("piece");
       setTotalCost("");
       setNote("");
       await load(range);
@@ -331,6 +344,7 @@ export default function InventoryPage() {
   function openEditPurchase(p: Purchase) {
     setEditingPurchase(p);
     setEditQty(String(p.quantity));
+    setEditUnit(p.unit ?? "piece");
     setEditTotalCost(p.totalCost != null ? String(p.totalCost) : "");
     setEditNote(p.note ?? "");
   }
@@ -363,6 +377,7 @@ export default function InventoryPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           quantity: qty,
+          unit: editUnit,
           unitCost: unitCostValue,
           note: editNote.trim() || undefined,
         }),
@@ -560,7 +575,7 @@ export default function InventoryPage() {
 
           <form
             onSubmit={handleSubmit}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end"
           >
             <div className="space-y-1.5 lg:col-span-2">
               <Label htmlFor="inv-item">
@@ -599,6 +614,18 @@ export default function InventoryPage() {
               />
             </div>
             <div className="space-y-1.5">
+              <Label htmlFor="inv-unit">الوحدة</Label>
+              <Select
+                id="inv-unit"
+                value={unit}
+                onChange={(v) => setUnit(v as PurchaseUnit)}
+                options={PURCHASE_UNITS.map((u) => ({
+                  value: u.value,
+                  label: u.single,
+                }))}
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label htmlFor="inv-cost">
                 التكلفة الإجمالية للكمية ({CURRENCY})
               </Label>
@@ -621,7 +648,7 @@ export default function InventoryPage() {
                 onChange={(e) => setNote(e.target.value)}
               />
             </div>
-            <div className="sm:col-span-2 lg:col-span-5">
+            <div className="sm:col-span-2 lg:col-span-6">
               <Button type="submit" disabled={!canSubmit}>
                 <Plus size={18} />
                 {saving ? "جارٍ الحفظ…" : "تسجيل الوارد"}
@@ -677,7 +704,9 @@ export default function InventoryPage() {
                               </Badge>
                             </td>
                             <td className="py-2.5 font-bold text-success">
-                              {formatNumber(row.inQty)}
+                              {row.unit
+                                ? formatUnitQty(row.inQty, row.unit)
+                                : formatNumber(row.inQty)}
                             </td>
                             <td className="py-2.5 font-bold text-warning">
                               {row.inCost > 0
@@ -784,7 +813,7 @@ export default function InventoryPage() {
                             </Badge>
                           </td>
                           <td className="py-2.5 font-bold">
-                            {formatNumber(p.quantity)}
+                            {formatUnitQty(p.quantity, p.unit)}
                           </td>
                           <td className="py-2.5 font-bold">
                             {p.totalCost != null
@@ -877,7 +906,7 @@ export default function InventoryPage() {
                 </Badge>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="edit-qty">الكمية</Label>
                 <Input
@@ -889,6 +918,18 @@ export default function InventoryPage() {
                   onChange={(e) => setEditQty(e.target.value)}
                   required
                   autoFocus
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-unit">الوحدة</Label>
+                <Select
+                  id="edit-unit"
+                  value={editUnit}
+                  onChange={(v) => setEditUnit(v as PurchaseUnit)}
+                  options={PURCHASE_UNITS.map((u) => ({
+                    value: u.value,
+                    label: u.single,
+                  }))}
                 />
               </div>
               <div className="space-y-1.5">
@@ -939,7 +980,7 @@ export default function InventoryPage() {
         <p className="text-muted-foreground mb-4">
           هل تريد حذف تسجيل «{toDeletePurchase?.itemName}»
           {toDeletePurchase
-            ? ` (${formatNumber(toDeletePurchase.quantity)} قطعة)`
+            ? ` (${formatUnitQty(toDeletePurchase.quantity, toDeletePurchase.unit)})`
             : ""}
           ؟ لا يمكن التراجع.
         </p>

@@ -1,4 +1,5 @@
 import ExcelJS from "exceljs";
+import { salePaymentMethodsLabel } from "./cash-payments";
 import { CURRENCY } from "./config";
 import { PAYMENT_METHODS, paymentMethodLabel } from "./payment-method";
 import { purchaseUnitLabel } from "./purchase-unit";
@@ -112,7 +113,7 @@ export async function buildSalesWorkbook(sales: Sale[]): Promise<Buffer> {
       time: ammanTime(s.createdAt),
       customer: s.customerName || "زبون عابر",
       status: s.paymentStatus === "paid" ? "مدفوع" : "دين",
-      method: paymentMethodLabel(s.paymentMethod) || "—",
+      method: salePaymentMethodsLabel(s),
       items: itemsText(s),
       qty,
       total: s.total,

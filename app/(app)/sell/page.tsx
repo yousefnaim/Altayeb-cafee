@@ -12,7 +12,9 @@ import { formatMoney } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/payment-method";
 import { PaymentMethodLogo } from "@/components/PaymentMethodBadge";
 import { useStore } from "@/lib/store";
+import { OpenPriceModal } from "@/components/OpenPriceModal";
 import type { CartLine, PaymentMethod, PaymentStatus, Product } from "@/lib/types";
+import { lineSubtotal, lineUnitPrice } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
   Banknote,
@@ -39,6 +41,11 @@ export default function SellPage() {
   const [filtered, setFiltered] = useState<Product[]>([]);
   const [productsLoading, setProductsLoading] = useState(true);
   const [cart, setCart] = useState<CartLine[]>([]);
+  // نقّاش السعر المفتوح — lineId=null يعني سطر جديد، وإلا تعديل سطر موجود
+  const [priceModal, setPriceModal] = useState<{
+    product: Product;
+    lineId: string | null;
+  } | null>(null);
   const [payment, setPayment] = useState<PayMethod>("paid");
   // حالة الباقي لما الرصيد ما يغطّي كل السلة (كاش أو دين)
   const [walletRemainder, setWalletRemainder] = useState<PaymentStatus>("paid");
@@ -81,7 +88,7 @@ export default function SellPage() {
   }, [activeCat, debouncedSearch]);
 
   const total = useMemo(
-    () => +cart.reduce((s, l) => s + l.product.price * l.quantity, 0).toFixed(2),
+    () => +cart.reduce((s, l) => s + lineSubtotal(l), 0).toFixed(2),
     [cart]
   );
   const itemsCount = cart.reduce((s, l) => s + l.quantity, 0);
@@ -106,37 +113,65 @@ export default function SellPage() {
     (method === "wallet" && remainder > 0 && walletRemainder === "paid");
 
   function addToCart(product: Product) {
+    // مفتوح السعر: نفتح النقّاش والبائع بيحدد المبلغ
+    if (product.isOpenPrice) {
+      setPriceModal({ product, lineId: null });
+      return;
+    }
     setCart((prev) => {
-      const found = prev.find((l) => l.product.id === product.id);
+      const found = prev.find((l) => l.lineId === product.id);
       if (found) {
         return prev.map((l) =>
-          l.product.id === product.id
-            ? { ...l, quantity: l.quantity + 1 }
-            : l
+          l.lineId === product.id ? { ...l, quantity: l.quantity + 1 } : l
         );
       }
-      return [...prev, { product, quantity: 1 }];
+      return [...prev, { lineId: product.id, product, quantity: 1 }];
     });
   }
 
-  function changeQty(productId: string, delta: number) {
+  /** تأكيد سعر مفتوح — سطر جديد، أو تعديل سطر موجود */
+  function applyOpenPrice(amount: number) {
+    const target = priceModal;
+    if (!target) return;
+    setCart((prev) => {
+      if (target.lineId) {
+        return prev.map((l) =>
+          l.lineId === target.lineId ? { ...l, unitPrice: amount } : l
+        );
+      }
+      // كل بيعة سعر مفتوح سطر مستقل — ما بتندمج مع سطر سابق لنفس المنتج
+      return [
+        ...prev,
+        {
+          lineId: crypto.randomUUID(),
+          product: target.product,
+          quantity: 1,
+          unitPrice: amount,
+        },
+      ];
+    });
+  }
+
+  function changeQty(lineId: string, delta: number) {
     setCart((prev) =>
       prev
         .map((l) =>
-          l.product.id === productId
-            ? { ...l, quantity: l.quantity + delta }
-            : l
+          l.lineId === lineId ? { ...l, quantity: l.quantity + delta } : l
         )
         .filter((l) => l.quantity > 0)
     );
   }
 
-  function removeLine(productId: string) {
-    setCart((prev) => prev.filter((l) => l.product.id !== productId));
+  function removeLine(lineId: string) {
+    setCart((prev) => prev.filter((l) => l.lineId !== lineId));
   }
 
+  /** مجموع كميات المنتج عبر كل أسطره (ممكن يكون له أكتر من سطر بسعر مفتوح) */
   function qtyInCart(productId: string) {
-    return cart.find((l) => l.product.id === productId)?.quantity ?? 0;
+    return cart.reduce(
+      (s, l) => (l.product.id === productId ? s + l.quantity : s),
+      0
+    );
   }
 
   function reset() {
@@ -278,10 +313,16 @@ export default function SellPage() {
                   <div className="font-bold text-sm text-foreground leading-tight min-h-[2.5em] flex items-center justify-center">
                     {p.name}
                   </div>
-                  <div className="text-primary font-extrabold mt-1">
-                    {p.price.toFixed(2)}{" "}
-                    <span className="text-xs font-semibold">{CURRENCY}</span>
-                  </div>
+                  {p.isOpenPrice ? (
+                    <div className="text-primary font-extrabold mt-1 text-sm">
+                      سعر مفتوح
+                    </div>
+                  ) : (
+                    <div className="text-primary font-extrabold mt-1">
+                      {p.price.toFixed(2)}{" "}
+                      <span className="text-xs font-semibold">{CURRENCY}</span>
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -319,7 +360,7 @@ export default function SellPage() {
             ) : (
               cart.map((l) => (
                 <div
-                  key={l.product.id}
+                  key={l.lineId}
                   className="flex items-center gap-2 bg-muted/50 rounded-[var(--radius)] p-2 animate-pop-in"
                 >
                   <div className="flex-1 min-w-0">
@@ -327,33 +368,48 @@ export default function SellPage() {
                       {l.product.name}
                     </div>
                     <div className="text-xs text-muted-foreground">
-                      {formatMoney(l.product.price)}
+                      {formatMoney(lineUnitPrice(l))}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1">
+                  {l.product.isOpenPrice ? (
+                    // سعر مفتوح: المبلغ نفسه زر — الضغط عليه بيعدّله
                     <button
-                      onClick={() => changeQty(l.product.id, -1)}
-                      className="w-7 h-7 rounded-lg bg-card border border-border flex items-center justify-center hover:bg-muted"
-                      aria-label="إنقاص"
+                      onClick={() =>
+                        setPriceModal({ product: l.product, lineId: l.lineId })
+                      }
+                      className="px-3 h-8 rounded-lg border-2 border-primary/40 text-primary font-extrabold text-sm hover:bg-primary/10 transition-colors tabular-nums"
+                      aria-label="تعديل السعر"
                     >
-                      <Minus size={14} />
+                      {lineUnitPrice(l).toFixed(2)}
                     </button>
-                    <span className="w-7 text-center font-bold">
-                      {l.quantity}
-                    </span>
-                    <button
-                      onClick={() => changeQty(l.product.id, 1)}
-                      className="w-7 h-7 rounded-lg bg-card border border-border flex items-center justify-center hover:bg-muted"
-                      aria-label="زيادة"
-                    >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                  <div className="w-16 text-left font-bold text-sm">
-                    {(l.product.price * l.quantity).toFixed(2)}
-                  </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => changeQty(l.lineId, -1)}
+                          className="w-7 h-7 rounded-lg bg-card border border-border flex items-center justify-center hover:bg-muted"
+                          aria-label="إنقاص"
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <span className="w-7 text-center font-bold">
+                          {l.quantity}
+                        </span>
+                        <button
+                          onClick={() => changeQty(l.lineId, 1)}
+                          className="w-7 h-7 rounded-lg bg-card border border-border flex items-center justify-center hover:bg-muted"
+                          aria-label="زيادة"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                      <div className="w-16 text-left font-bold text-sm">
+                        {lineSubtotal(l).toFixed(2)}
+                      </div>
+                    </>
+                  )}
                   <button
-                    onClick={() => removeLine(l.product.id)}
+                    onClick={() => removeLine(l.lineId)}
                     className="text-muted-foreground hover:text-danger p-1"
                     aria-label="حذف"
                   >
@@ -543,6 +599,19 @@ export default function SellPage() {
           </div>
         </div>
       </div>
+
+      {/* نقّاش السعر المفتوح (بهارات/مكسرات) */}
+      <OpenPriceModal
+        open={priceModal !== null}
+        product={priceModal?.product ?? null}
+        initialAmount={
+          priceModal?.lineId
+            ? cart.find((l) => l.lineId === priceModal.lineId)?.unitPrice
+            : undefined
+        }
+        onClose={() => setPriceModal(null)}
+        onConfirm={applyOpenPrice}
+      />
     </div>
   );
 }

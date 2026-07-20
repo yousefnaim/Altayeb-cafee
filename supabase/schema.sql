@@ -30,12 +30,17 @@ create table if not exists products (
   price        double precision not null check (price >= 0),
   cost         double precision check (cost >= 0),
   "isActive"   boolean not null default true,
+  -- سعر مفتوح: البائع بيكتب المبلغ وقت البيع (بهارات/مكسرات) — price هنا سعر مقترح
+  "isOpenPrice" boolean not null default false,
   "createdAt"  timestamptz not null default now(),
   "updatedAt"  timestamptz not null default now()
 );
 create index if not exists products_category_idx on products("categoryId");
 create index if not exists products_active_idx   on products("isActive");
 create index if not exists products_name_idx     on products(name);
+
+-- ترقية جداول موجودة مسبقاً: أضف عمود السعر المفتوح لو مش موجود (idempotent)
+alter table products add column if not exists "isOpenPrice" boolean not null default false;
 
 -- المواد الخام (للمخزن — مش للبيع)
 create table if not exists materials (
@@ -66,6 +71,8 @@ create table if not exists sales (
   items           jsonb not null,
   total           double precision not null,
   "walletPaid"    double precision not null default 0 check ("walletPaid" >= 0),
+  "cashPaid"      double precision not null default 0 check ("cashPaid" >= 0),
+  "cashPayments"  jsonb not null default '[]'::jsonb,
   "paymentStatus" text not null check ("paymentStatus" in ('paid','debt')),
   "paymentMethod" text check ("paymentMethod" is null
                     or "paymentMethod" in ('cash','palpay','jawwal','bop')),
@@ -80,6 +87,12 @@ create index if not exists sales_status_idx   on sales("paymentStatus");
 create index if not exists sales_method_idx   on sales("paymentMethod");
 create index if not exists sales_custname_idx on sales("customerName");
 create index if not exists sales_custid_idx   on sales("customerId");
+
+-- ترقية جداول موجودة: أضف عمود التسديد النقدي الجزئي لو مش موجود
+alter table sales add column if not exists "cashPaid" double precision not null default 0
+  check ("cashPaid" >= 0);
+
+alter table sales add column if not exists "cashPayments" jsonb not null default '[]'::jsonb;
 
 -- ترقية جداول موجودة مسبقاً: أضف عمود طريقة الدفع لو مش موجود (idempotent)
 alter table sales add column if not exists "paymentMethod" text
@@ -169,7 +182,8 @@ language sql stable as $$
     coalesce(sum(total), 0) as "totalSum",
     coalesce(sum(
       total - case when "paymentStatus" = 'debt'
-                   then total - coalesce("walletPaid", 0) else 0 end
+                   then total - coalesce("walletPaid", 0) - coalesce("cashPaid", 0)
+                   else 0 end
     ), 0) as "totalPaid"
   from sales
   where (p_status is null or "paymentStatus" = p_status)
@@ -200,7 +214,8 @@ with base as (
     count(s.id)               as "salesCount",
     max(s."createdAt")        as "lastDate",
     coalesce(sum(case when s."paymentStatus" = 'debt'
-                      then s.total - coalesce(s."walletPaid", 0) else 0 end), 0)
+                      then s.total - coalesce(s."walletPaid", 0)
+                           - coalesce(s."cashPaid", 0) else 0 end), 0)
                               as "outstandingDebt"
   from customers c
   left join sales s
@@ -277,13 +292,15 @@ begin
 
   if v_available > 0.001 then
     for r in
-      select id, total, coalesce("walletPaid", 0) as wp
+      select id, total,
+             coalesce("walletPaid", 0) as wp,
+             coalesce("cashPaid", 0) as cp
       from sales
       where "customerId" = p_customer_id and "paymentStatus" = 'debt'
       order by "createdAt" asc
     loop
       exit when v_available <= 0.001;
-      v_owed := round((r.total - r.wp)::numeric, 2);
+      v_owed := round((r.total - r.wp - r.cp)::numeric, 2);
       if v_owed <= 0.001 then continue; end if;
 
       v_pay    := round(least(v_available, v_owed)::numeric, 2);
@@ -291,9 +308,9 @@ begin
 
       update sales
       set "walletPaid"    = v_new_wp,
-          "paymentStatus" = case when v_new_wp >= round((r.total - 0.001)::numeric, 2)
+          "paymentStatus" = case when (v_new_wp + r.cp) >= round((r.total - 0.001)::numeric, 2)
                                  then 'paid' else "paymentStatus" end,
-          "paidAt"        = case when v_new_wp >= round((r.total - 0.001)::numeric, 2)
+          "paidAt"        = case when (v_new_wp + r.cp) >= round((r.total - 0.001)::numeric, 2)
                                  then now() else "paidAt" end
       where id = r.id;
 

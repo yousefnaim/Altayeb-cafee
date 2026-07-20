@@ -12,10 +12,13 @@ import { useState } from "react";
 export function PaymentMethodLogo({
   meta,
   size = 20,
+  fill = false,
   className,
 }: {
   meta: PaymentMethodMeta;
   size?: number;
+  /** يملأ الحاوية (للبطاقات الكبيرة في الإحصائيات) */
+  fill?: boolean;
   className?: string;
 }) {
   const [broken, setBroken] = useState(false);
@@ -23,13 +26,26 @@ export function PaymentMethodLogo({
   if (!meta.logo || broken) {
     return (
       <Banknote
-        size={size}
-        className={className}
+        size={fill ? undefined : size}
+        className={cn(fill && "w-full h-full", className)}
         style={{ color: meta.color }}
         aria-hidden
       />
     );
   }
+
+  if (fill) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element — صور محلية بسيطة، بلا next/image
+      <img
+        src={meta.logo}
+        alt={meta.label}
+        onError={() => setBroken(true)}
+        className={cn("w-full h-full object-contain", className)}
+      />
+    );
+  }
+
   return (
     // eslint-disable-next-line @next/next/no-img-element — صور محلية بسيطة، بلا next/image
     <img

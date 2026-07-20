@@ -11,9 +11,10 @@ export interface Product {
   id: string;
   name: string;
   categoryId: string;
-  price: number; // سعر البيع
+  price: number; // سعر البيع (سعر مقترح لو السعر مفتوح)
   cost?: number; // سعر التكلفة (اختياري لحساب الربح)
   isActive: boolean;
+  isOpenPrice?: boolean; // البائع بيكتب المبلغ وقت البيع (بهارات/مكسرات)
   createdAt: string;
   updatedAt: string;
 }
@@ -39,6 +40,13 @@ export type PaymentStatus = "paid" | "debt";
 /** وسيلة الدفع النقدي — مستقلة عن حالة الدفع (paid/debt) */
 export type PaymentMethod = "cash" | "palpay" | "jawwal" | "bop";
 
+/** دفعة نقدية مسجّلة على فاتورة (تسديد جزئي أو كامل) */
+export interface CashPayment {
+  amount: number;
+  method: PaymentMethod;
+  paidAt: string;
+}
+
 /** بند داخل الفاتورة — نسخة من بيانات المنتج وقت البيع (snapshot) */
 export interface SaleItem {
   productId: string;
@@ -53,8 +61,10 @@ export interface Sale {
   items: SaleItem[];
   total: number;
   walletPaid?: number; // الجزء المغطّى من رصيد الزبون (٠ للبيوع العادية)
-  paymentStatus: PaymentStatus; // حالة الباقي (total − walletPaid)
-  paymentMethod?: PaymentMethod | null; // وسيلة الدفع النقدي (null للدين أو الرصيد الكامل)
+  cashPaid?: number; // جزء مسدّد نقداً (كاش/بال باي/…) على فاتورة دين
+  cashPayments?: CashPayment[]; // سجل كل دفعة نقدية (مبلغ + وسيلة + وقت)
+  paymentStatus: PaymentStatus; // حالة الباقي (total − walletPaid − cashPaid)
+  paymentMethod?: PaymentMethod | null; // وسيلة الدفع للبيع المدفوع دفعة واحدة (قديم)
   customerId?: string;
   customerName?: string;
   note?: string;
@@ -73,8 +83,23 @@ export interface Deposit {
 
 /** صفوف السلة أثناء البيع (قبل الحفظ) */
 export interface CartLine {
+  /** مفتاح السطر — = product.id للسعر الثابت، معرّف فريد لكل سطر سعر مفتوح
+   *  (لأن نفس المنتج ممكن ينباع بسعرين مختلفين بنفس الفاتورة) */
+  lineId: string;
   product: Product;
   quantity: number;
+  /** السعر المُدخل يدوياً — للمنتجات مفتوحة السعر فقط */
+  unitPrice?: number;
+}
+
+/** سعر الوحدة الفعلي لسطر سلة (المُدخل يدوياً أو سعر الكتالوج) */
+export function lineUnitPrice(line: CartLine): number {
+  return line.unitPrice ?? line.product.price;
+}
+
+/** مجموع سطر سلة */
+export function lineSubtotal(line: CartLine): number {
+  return +(lineUnitPrice(line) * line.quantity).toFixed(2);
 }
 
 /** تسجيل وارد (منتج للبيع أو مادة خام) */

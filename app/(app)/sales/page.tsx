@@ -8,6 +8,7 @@ import { SaleRowSkeleton } from "@/components/skeletons/shared";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
+import { singlePaymentMethod } from "@/lib/cash-payments";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import type { PaymentStatus, Sale } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -208,9 +209,18 @@ export default function SalesPage() {
                   ) : (
                     <Badge tone="danger">دين</Badge>
                   )}
-                  {s.paymentMethod && (
-                    <PaymentMethodBadge method={s.paymentMethod} />
-                  )}
+                  {(() => {
+                    const method = singlePaymentMethod(s);
+                    if (method) {
+                      return <PaymentMethodBadge method={method} />;
+                    }
+                    if ((s.cashPayments?.length ?? 0) > 1) {
+                      return (
+                        <Badge tone="neutral">{s.cashPayments!.length} دفعات</Badge>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
               </div>
             </Card>

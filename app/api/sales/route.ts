@@ -3,8 +3,9 @@ import { normalizeCustomerName } from "@/lib/customer-name";
 import { pagedResult, readPageParams } from "@/lib/pagination";
 import { resolveCustomer } from "@/lib/resolve-customer";
 import { parseSalesFilters } from "@/lib/sales-filters";
+import { buildSaleItems } from "@/lib/sale-items";
 import { getSupabase } from "@/lib/supabase";
-import type { Sale, SaleItem } from "@/lib/types";
+import type { Sale } from "@/lib/types";
 import { escapeLike } from "@/lib/utils";
 import { saleInput } from "@/lib/validation";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -113,35 +114,12 @@ export async function POST(req: Request) {
 
   const supabase = getSupabase();
 
-  // بناء البنود بأسعار من الداتا بيز (ما نثق بأسعار العميل)
-  const ids = items.map((i) => i.productId);
-  const { data: products, error: prodErr } = await supabase
-    .from("products")
-    .select("id, name, price")
-    .in("id", ids);
-  if (prodErr)
-    return NextResponse.json({ message: prodErr.message }, { status: 500 });
-  const productMap = new Map((products ?? []).map((p) => [p.id as string, p]));
-
-  const saleItems: SaleItem[] = [];
-  for (const item of items) {
-    const product = productMap.get(item.productId);
-    if (!product) {
-      return NextResponse.json(
-        { message: "منتج غير موجود في الطلب" },
-        { status: 400 }
-      );
-    }
-    const subtotal = +(product.price * item.quantity).toFixed(2);
-    saleItems.push({
-      productId: product.id as string,
-      name: product.name as string,
-      price: product.price as number,
-      quantity: item.quantity,
-      subtotal,
-    });
+  // بناء البنود بأسعار من الداتا بيز (ما نثق بأسعار العميل — إلا مفتوحة السعر)
+  const built = await buildSaleItems(supabase, items);
+  if (!built.ok) {
+    return NextResponse.json({ message: built.message }, { status: 400 });
   }
-  const total = +saleItems.reduce((s, i) => s + i.subtotal, 0).toFixed(2);
+  const { items: saleItems, total } = built;
 
   // الزبون — يُربط لأي بيع فيه اسم (مدفوع أو دين)، ويُنشأ لو جديد
   const trimmedName = normalizeCustomerName(customerName ?? "") || undefined;

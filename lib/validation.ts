@@ -11,6 +11,8 @@ export const productInput = z.object({
   price: z.number().nonnegative("السعر لازم يكون موجب"),
   cost: z.number().nonnegative().optional(),
   isActive: z.boolean().default(true),
+  // سعر مفتوح: البائع بيحدد المبلغ وقت البيع (price بيصير سعر مقترح)
+  isOpenPrice: z.boolean().default(false),
 });
 
 export const productUpdate = productInput.partial();
@@ -27,13 +29,16 @@ export const customerInput = z.object({
   phone: z.string().trim().optional(),
 });
 
-// البيع: العميل يرسل المنتجات والكميات فقط — السيرفر يحسب الأسعار من الداتا بيز
+// البيع: العميل يرسل المنتجات والكميات — السيرفر يحسب الأسعار من الداتا بيز.
+// الاستثناء الوحيد: المنتجات مفتوحة السعر، بيتقبّل فيها price المُرسل (والسيرفر
+// بيتحقق إن المنتج فعلاً معلّم isOpenPrice قبل ما يعتمده).
 export const saleInput = z.object({
   items: z
     .array(
       z.object({
         productId: z.string().min(1),
         quantity: z.number().int().min(1),
+        price: z.number().nonnegative().optional(),
       })
     )
     .min(1, "لازم صنف واحد على الأقل"),
@@ -47,9 +52,12 @@ export const saleInput = z.object({
   note: z.string().trim().optional(),
 });
 
-// تسديد كامل ديون زبون — لازم نعرف وسيلة الدفع (كاش/بال باي/جوال باي/بنك فلسطين)
+// تسديد ديون زبون (كامل أو جزئي) — FIFO على الفواتير الأقدم
 export const settleInput = z.object({
   paymentMethod: z.enum(["cash", "palpay", "jawwal", "bop"]),
+  amount: z.coerce
+    .number({ message: "المبلغ مطلوب" })
+    .positive("المبلغ لازم يكون أكبر من صفر"),
 });
 
 // شحن رصيد لزبون — بيسدّد الدين المتبقّي تلقائياً والباقي بيصير رصيد
@@ -92,7 +100,15 @@ export const purchaseUpdate = z.object({
   note: z.string().trim().optional(),
 });
 
+// دين قديم — يُسجّل كفاتورة اصطناعية في sales
+export const legacyDebtInput = z.object({
+  customerName: z.string().trim().min(1, "اسم الزبون مطلوب"),
+  amount: z.number().positive("المبلغ لازم يكون أكبر من صفر"),
+  note: z.string().trim().optional(),
+});
+
 export type SaleInput = z.infer<typeof saleInput>;
+export type LegacyDebtInput = z.infer<typeof legacyDebtInput>;
 export type DepositInput = z.infer<typeof depositInput>;
 export type ProductInput = z.infer<typeof productInput>;
 export type MaterialInput = z.infer<typeof materialInput>;

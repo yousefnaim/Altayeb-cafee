@@ -41,7 +41,7 @@ npm run dev
 افتح http://localhost:3000 → سجّل دخول بـ `APP_PASSWORD`.
 
 ## ملاحظات
-- **مسح كل البيانات** (للتجربة): `npm run clear-data`.
+- **ترقية قاعدة موجودة**: شغّل في SQL Editor سطر الترقية من [`schema.sql`](./schema.sql) (عمود `cashPaid` + دوال محدّثة) أو أعد تشغيل الملف كاملاً.
 - **النشر على Vercel**: حُطّ نفس متغيّرات البيئة الأربعة في
   Project → Settings → Environment Variables.
 - الأرصدة (balance) محسوبة دائماً لا مخزّنة: `مجموع الشحنات − مجموع المسحوب`.

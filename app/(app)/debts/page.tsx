@@ -1,17 +1,26 @@
 "use client";
 
 import { ExportButton } from "@/components/ExportButton";
+import { CustomerNameInput } from "@/components/CustomerNameInput";
 import { StatCard } from "@/components/StatCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
-import { Input } from "@/components/ui/Input";
+import { Input, Label, Textarea } from "@/components/ui/Input";
+import { CURRENCY } from "@/lib/config";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { isLegacyDebtSale } from "@/lib/legacy-debt";
 import { PAYMENT_METHODS } from "@/lib/payment-method";
 import { PaymentMethodLogo } from "@/components/PaymentMethodBadge";
-import { getDebtSummaries, outstandingDebtTotal, type DebtSummary, type StatsRange } from "@/lib/stats";
+import {
+  getDebtSummaries,
+  outstandingDebtTotal,
+  type DebtSummary,
+  type StatsRange,
+} from "@/lib/stats";
+import { owedRemainder } from "@/lib/wallet";
 import { useStore } from "@/lib/store";
 import type { PaymentMethod, Sale } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -19,7 +28,9 @@ import {
   CheckCircle2,
   ChevronDown,
   HandCoins,
+  History,
   Phone,
+  Plus,
   Search,
   Users,
 } from "lucide-react";
@@ -33,7 +44,7 @@ const rangeLabels: Record<StatsRange, string> = {
 };
 
 export default function DebtsPage() {
-  const { customers, settleCustomerDebt } = useStore();
+  const { customers, settleCustomerDebt, addLegacyDebt } = useStore();
   const toast = useToast();
 
   const [sales, setSales] = useState<Sale[]>([]);
@@ -81,6 +92,7 @@ export default function DebtsPage() {
 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [toSettle, setToSettle] = useState<DebtSummary | null>(null);
+  const [settleAmount, setSettleAmount] = useState("");
   // وسيلة الدفع المختارة عند السداد
   const [settleMethod, setSettleMethod] = useState<PaymentMethod>("cash");
 
@@ -90,13 +102,71 @@ export default function DebtsPage() {
 
   const [settling, setSettling] = useState(false);
 
+  const [legacyOpen, setLegacyOpen] = useState(false);
+  const [legacyName, setLegacyName] = useState("");
+  const [legacyAmount, setLegacyAmount] = useState("");
+  const [legacyNote, setLegacyNote] = useState("");
+  const [legacySaving, setLegacySaving] = useState(false);
+
+  function resetLegacyForm() {
+    setLegacyName("");
+    setLegacyAmount("");
+    setLegacyNote("");
+  }
+
+  async function confirmLegacyDebt() {
+    const name = legacyName.trim();
+    const amount = +legacyAmount;
+    if (!name) {
+      toast("اكتب اسم الزبون", "error");
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast("اكتب مبلغ صحيح أكبر من صفر", "error");
+      return;
+    }
+    setLegacySaving(true);
+    try {
+      await addLegacyDebt(name, +amount.toFixed(2), legacyNote.trim() || undefined);
+      toast(`تم تسجيل دين قديم على ${name} — ${formatMoney(amount)}`, "success");
+      setLegacyOpen(false);
+      resetLegacyForm();
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "تعذّر تسجيل الدين", "error");
+    } finally {
+      setLegacySaving(false);
+    }
+  }
+
   async function confirmSettle() {
     if (!toSettle) return;
+    const amount = +settleAmount;
+    if (!Number.isFinite(amount) || amount <= 0) {
+      toast("اكتب مبلغ صحيح أكبر من صفر", "error");
+      return;
+    }
+    if (amount > toSettle.total + 0.001) {
+      toast(`المبلغ أكبر من الدين (${formatMoney(toSettle.total)})`, "error");
+      return;
+    }
     setSettling(true);
     try {
-      await settleCustomerDebt(toSettle.customerId, settleMethod);
-      toast(`تم تسديد دين ${toSettle.customerName} بالكامل`, "success");
+      const res = await settleCustomerDebt(
+        toSettle.customerId,
+        settleMethod,
+        +amount.toFixed(2)
+      );
+      if (res.remainingDebt <= 0.001) {
+        toast(`تم تسديد دين ${toSettle.customerName} بالكامل`, "success");
+      } else {
+        toast(
+          `تم تسديد ${formatMoney(res.applied)} — باقي ${formatMoney(res.remainingDebt)}`,
+          "success"
+        );
+      }
       setToSettle(null);
+      setSettleAmount("");
       await load();
     } catch (e) {
       toast(e instanceof Error ? e.message : "تعذّر تسديد الدين", "error");
@@ -107,8 +177,11 @@ export default function DebtsPage() {
 
   return (
     <div className="space-y-6">
-      {/* شريط علوي: تصدير */}
-      <div className="flex justify-end">
+      {/* شريط علوي: إضافة + تصدير */}
+      <div className="flex justify-end gap-2 flex-wrap">
+        <Button variant="outline" onClick={() => setLegacyOpen(true)}>
+          <History size={18} /> إضافة دين قديم
+        </Button>
         <ExportButton type="debts" params={exportParams} />
       </div>
 
@@ -228,11 +301,12 @@ export default function DebtsPage() {
                     variant="success"
                     onClick={() => {
                       setSettleMethod("cash");
+                      setSettleAmount(String(d.total));
                       setToSettle(d);
                     }}
                     className="shrink-0"
                   >
-                    <CheckCircle2 size={18} /> تم السداد
+                    <CheckCircle2 size={18} /> تسديد
                   </Button>
                 </div>
 
@@ -268,11 +342,14 @@ export default function DebtsPage() {
                         className="bg-card rounded-[var(--radius)] border border-border p-3"
                       >
                         <div className="flex items-center justify-between mb-2">
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-xs text-muted-foreground flex items-center gap-2">
                             {formatDateTime(s.createdAt)}
+                            {isLegacyDebtSale(s) && (
+                              <Badge tone="warning">دين قديم</Badge>
+                            )}
                           </span>
                           <span className="font-bold text-danger">
-                            {formatMoney(s.total)}
+                            {formatMoney(owedRemainder(s))}
                           </span>
                         </div>
                         <div className="space-y-1">
@@ -308,26 +385,156 @@ export default function DebtsPage() {
         </div>
       )}
 
+      {/* إضافة دين قديم */}
+      <Modal
+        open={legacyOpen}
+        onClose={() => {
+          setLegacyOpen(false);
+          resetLegacyForm();
+        }}
+        title="إضافة دين قديم"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground bg-muted rounded-lg p-3">
+            لتسجيل ديون قبل استخدام النظام — بتظهر كفاتورة عادية وتُسدّد بنفس
+            طريقة الديون الحالية.
+          </p>
+
+          <div>
+            <Label htmlFor="legacy-name">
+              اسم الزبون <span className="text-danger">*</span>
+            </Label>
+            <CustomerNameInput
+              id="legacy-name"
+              value={legacyName}
+              onChange={setLegacyName}
+              customers={customers}
+              placeholder="اسم الزبون"
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="legacy-amount">
+              المبلغ ({CURRENCY}) <span className="text-danger">*</span>
+            </Label>
+            <Input
+              id="legacy-amount"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              value={legacyAmount}
+              onChange={(e) => setLegacyAmount(e.target.value)}
+              placeholder="0.00"
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="legacy-note">ملاحظة (اختياري)</Label>
+            <Textarea
+              id="legacy-note"
+              value={legacyNote}
+              onChange={(e) => setLegacyNote(e.target.value)}
+              placeholder="مثلاً: دين من شهر مارس"
+              rows={2}
+            />
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => {
+                setLegacyOpen(false);
+                resetLegacyForm();
+              }}
+            >
+              إلغاء
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={confirmLegacyDebt}
+              disabled={legacySaving}
+            >
+              {legacySaving ? (
+                "جارٍ الحفظ…"
+              ) : (
+                <>
+                  <Plus size={18} /> تسجيل الدين
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
       {/* تأكيد السداد */}
       <Modal
         open={!!toSettle}
-        onClose={() => setToSettle(null)}
-        title="تأكيد السداد"
+        onClose={() => {
+          setToSettle(null);
+          setSettleAmount("");
+        }}
+        title="تسديد دين"
       >
         {toSettle && (
           <div className="space-y-4">
-            <p className="text-foreground">
-              هل تأكّد إن{" "}
-              <span className="font-extrabold">{toSettle.customerName}</span>{" "}
-              سدّد كامل دينه البالغ{" "}
-              <span className="font-extrabold text-danger">
-                {formatMoney(toSettle.total)}
-              </span>
-              ؟
-            </p>
-            <p className="text-sm text-muted-foreground bg-muted rounded-lg p-3">
-              رح تتحوّل كل فواتيره ({toSettle.salesCount}) لـ «مدفوع».
-            </p>
+            <div className="flex items-center gap-3 bg-muted/50 rounded-[var(--radius)] p-3">
+              <div className="w-11 h-11 rounded-full bg-primary/10 text-primary flex items-center justify-center text-lg font-extrabold shrink-0">
+                {toSettle.customerName.charAt(0)}
+              </div>
+              <div>
+                <div className="font-extrabold">{toSettle.customerName}</div>
+                <div className="text-sm text-muted-foreground">
+                  الدين المتبقّي:{" "}
+                  <span className="font-bold text-danger">
+                    {formatMoney(toSettle.total)}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <Label htmlFor="settle-amount">
+                المبلغ المسدّد ({CURRENCY}) <span className="text-danger">*</span>
+              </Label>
+              <Input
+                id="settle-amount"
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                max={toSettle.total}
+                value={settleAmount}
+                onChange={(e) => setSettleAmount(e.target.value)}
+                placeholder="0.00"
+              />
+              <div className="flex gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() => setSettleAmount(String(toSettle.total))}
+                  className="text-xs font-semibold text-primary hover:underline"
+                >
+                  سداد كامل ({formatMoney(toSettle.total)})
+                </button>
+              </div>
+            </div>
+
+            {+settleAmount > 0 && +settleAmount <= toSettle.total && (
+              <p className="text-sm text-muted-foreground bg-muted rounded-lg p-3">
+                {+settleAmount >= toSettle.total - 0.001 ? (
+                  <>رح تتسدّد كل فواتير الدين ({toSettle.salesCount}).</>
+                ) : (
+                  <>
+                    بعد التسديد يبقى{" "}
+                    <span className="font-bold text-danger">
+                      {formatMoney(+(toSettle.total - +settleAmount).toFixed(2))}
+                    </span>{" "}
+                    — يُطبّق على الفواتير الأقدم أولاً.
+                  </>
+                )}
+              </p>
+            )}
 
             {/* وسيلة الدفع */}
             <div className="space-y-1.5">
@@ -358,7 +565,10 @@ export default function DebtsPage() {
               <Button
                 variant="secondary"
                 className="flex-1"
-                onClick={() => setToSettle(null)}
+                onClick={() => {
+                  setToSettle(null);
+                  setSettleAmount("");
+                }}
               >
                 إلغاء
               </Button>
@@ -368,7 +578,7 @@ export default function DebtsPage() {
                 onClick={confirmSettle}
                 disabled={settling}
               >
-                {settling ? "جارٍ…" : "تأكيد السداد"}
+                {settling ? "جارٍ…" : "تأكيد التسديد"}
               </Button>
             </div>
           </div>

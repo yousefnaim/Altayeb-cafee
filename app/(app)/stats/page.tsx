@@ -224,11 +224,8 @@ export default function StatsPage() {
                   className="rounded-[var(--radius)] border border-border p-3 text-center"
                   style={{ background: `${m.color}0d` }}
                 >
-                  <div
-                    className="w-11 h-11 rounded-xl flex items-center justify-center mx-auto mb-2"
-                    style={{ background: `${m.color}1a` }}
-                  >
-                    <PaymentMethodLogo meta={m} size={24} />
+                  <div className="w-14 h-14 overflow-hidden flex items-center justify-center mx-auto mb-2 p-1.5">
+                    <PaymentMethodLogo meta={m} fill className="rounded-none" />
                   </div>
                   <div className="text-sm font-bold text-foreground">
                     {m.label}

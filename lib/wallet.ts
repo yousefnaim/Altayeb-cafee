@@ -13,10 +13,19 @@ export function walletPaidOf(sale: Sale): number {
   return sale.walletPaid ?? 0;
 }
 
-/** الدين المطلوب فعلياً لفاتورة = الباقي بعد الرصيد (٠ لو مش دين) */
+/** المبلغ المسدّد نقداً (كاش/بال باي/…) على فاتورة دين */
+export function cashPaidOf(sale: Sale): number {
+  return sale.cashPaid ?? 0;
+}
+
+/** الدين المطلوب فعلياً لفاتورة = الباقي بعد الرصيد والتسديد النقدي (٠ لو مش دين) */
 export function owedRemainder(sale: Sale): number {
   if (sale.paymentStatus !== "debt") return 0;
-  return +(sale.total - walletPaidOf(sale)).toFixed(2);
+  return +(
+    sale.total -
+    walletPaidOf(sale) -
+    cashPaidOf(sale)
+  ).toFixed(2);
 }
 
 /** المحصّل من فاتورة = الكل ناقص الدين المتبقّي (يشمل المسحوب من الرصيد + الكاش) */

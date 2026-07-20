@@ -89,7 +89,7 @@ export async function DELETE(
   const [{ data: sales }, { data: deposits }] = await Promise.all([
     supabase
       .from("sales")
-      .select("total, walletPaid, paymentStatus")
+      .select("total, walletPaid, cashPaid, paymentStatus")
       .eq("customerId", id),
     supabase.from("deposits").select("amount").eq("customerId", id),
   ]);
@@ -99,7 +99,9 @@ export async function DELETE(
 
   const debt = salesRows.reduce(
     (s, x) =>
-      s + (x.paymentStatus === "debt" ? x.total - (x.walletPaid ?? 0) : 0),
+      s + (x.paymentStatus === "debt"
+        ? x.total - (x.walletPaid ?? 0) - (x.cashPaid ?? 0)
+        : 0),
     0
   );
   if (debt > 0.001) {

@@ -1,8 +1,8 @@
 import { isAuthed, unauthorized } from "@/lib/api-auth";
 import { normalizeCustomerName } from "@/lib/customer-name";
 import { resolveCustomer } from "@/lib/resolve-customer";
+import { buildSaleItems } from "@/lib/sale-items";
 import { getSupabase } from "@/lib/supabase";
-import type { SaleItem } from "@/lib/types";
 import { saleInput } from "@/lib/validation";
 import { NextResponse } from "next/server";
 
@@ -57,34 +57,11 @@ export async function PUT(
     return NextResponse.json({ message: "الفاتورة غير موجودة" }, { status: 404 });
   }
 
-  const ids = items.map((i) => i.productId);
-  const { data: products, error: prodErr } = await supabase
-    .from("products")
-    .select("id, name, price")
-    .in("id", ids);
-  if (prodErr)
-    return NextResponse.json({ message: prodErr.message }, { status: 500 });
-  const productMap = new Map((products ?? []).map((p) => [p.id as string, p]));
-
-  const saleItems: SaleItem[] = [];
-  for (const item of items) {
-    const product = productMap.get(item.productId);
-    if (!product) {
-      return NextResponse.json(
-        { message: "منتج غير موجود في الطلب" },
-        { status: 400 }
-      );
-    }
-    const subtotal = +(product.price * item.quantity).toFixed(2);
-    saleItems.push({
-      productId: product.id as string,
-      name: product.name as string,
-      price: product.price as number,
-      quantity: item.quantity,
-      subtotal,
-    });
+  const built = await buildSaleItems(supabase, items);
+  if (!built.ok) {
+    return NextResponse.json({ message: built.message }, { status: 400 });
   }
-  const total = +saleItems.reduce((s, i) => s + i.subtotal, 0).toFixed(2);
+  const { items: saleItems, total } = built;
 
   // الزبون — يُربط لأي بيع فيه اسم (مدفوع أو دين)، ويُنشأ لو جديد
   const trimmedName = normalizeCustomerName(customerName ?? "") || undefined;

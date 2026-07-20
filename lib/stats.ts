@@ -1,4 +1,5 @@
 import { ammanDayBounds } from "./sales-filters";
+import { addSaleCashToMethodStats } from "./cash-payments";
 import type { Category, PaymentMethod, Product, Sale } from "./types";
 import { owedRemainder, saleCollected, walletPaidOf } from "./wallet";
 
@@ -292,14 +293,7 @@ export function computeStats(
     totalPaid += saleCollected(sale);
     totalDebt += owedRemainder(sale);
     fromWallet += walletPaidOf(sale);
-
-    // المبلغ المحصّل نقداً الآن (الكل ناقص الدين والمسحوب من الرصيد)
-    const cashPaid = +(saleCollected(sale) - walletPaidOf(sale)).toFixed(2);
-    if (sale.paymentMethod && cashPaid > 0) {
-      const m = byMethod[sale.paymentMethod];
-      m.count += 1;
-      m.total = +(m.total + cashPaid).toFixed(2);
-    }
+    addSaleCashToMethodStats(sale, byMethod);
 
     perDayMap.set(
       dayKey(sale.createdAt),

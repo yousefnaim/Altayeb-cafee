@@ -42,14 +42,20 @@ interface StoreValue {
   balances: Record<string, number>; // customerId → الرصيد الحالي
   loading: boolean;
   error: string | null;
+  addLegacyDebt: (
+    customerName: string,
+    amount: number,
+    note?: string
+  ) => Promise<void>;
   // مبيعات
   addSale: (input: NewSaleInput) => Promise<void>;
   updateSale: (id: string, input: NewSaleInput) => Promise<void>;
   deleteSale: (id: string) => Promise<void>;
   settleCustomerDebt: (
     customerId: string,
-    paymentMethod: PaymentMethod
-  ) => Promise<void>;
+    paymentMethod: PaymentMethod,
+    amount: number
+  ) => Promise<{ applied: number; remainingDebt: number }>;
   // زبائن
   addCustomer: (name: string, phone?: string) => Promise<void>;
   updateCustomer: (
@@ -175,12 +181,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })();
   }, [loadCategories, loadProducts, loadCustomers, loadSales, loadBalances]);
 
+  const addLegacyDebt = useCallback(
+    async (customerName: string, amount: number, note?: string) => {
+      await mutate("/api/debts", "POST", { customerName, amount, note });
+      await Promise.all([loadSales(), loadCustomers(), loadBalances()]);
+    },
+    [loadSales, loadCustomers, loadBalances]
+  );
+
   const addSale = useCallback(
     async (input: NewSaleInput) => {
       await mutate("/api/sales", "POST", {
         items: input.lines.map((l) => ({
           productId: l.product.id,
           quantity: l.quantity,
+          // السعر يُرسل للمنتجات مفتوحة السعر فقط (السيرفر بيتحقق منها)
+          price: l.unitPrice,
         })),
         paymentStatus: input.paymentStatus,
         paymentMethod: input.paymentMethod ?? null,
@@ -199,6 +215,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         items: input.lines.map((l) => ({
           productId: l.product.id,
           quantity: l.quantity,
+          // السعر يُرسل للمنتجات مفتوحة السعر فقط (السيرفر بيتحقق منها)
+          price: l.unitPrice,
         })),
         paymentStatus: input.paymentStatus,
         paymentMethod: input.paymentMethod ?? null,
@@ -219,11 +237,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const settleCustomerDebt = useCallback(
-    async (customerId: string, paymentMethod: PaymentMethod) => {
-      await mutate(`/api/customers/${customerId}/settle`, "PATCH", {
-        paymentMethod,
-      });
+    async (customerId: string, paymentMethod: PaymentMethod, amount: number) => {
+      const value = Number(amount);
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new Error("المبلغ غير صحيح");
+      }
+      const result = await mutateJSON<{ applied: number; remainingDebt: number }>(
+        `/api/customers/${customerId}/settle`,
+        "PATCH",
+        { paymentMethod, amount: +value.toFixed(2) }
+      );
       await loadSales();
+      return result;
     },
     [loadSales]
   );
@@ -324,6 +349,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       balances,
       loading,
       error,
+      addLegacyDebt,
       addSale,
       updateSale,
       deleteSale,
@@ -347,6 +373,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       balances,
       loading,
       error,
+      addLegacyDebt,
       addSale,
       updateSale,
       deleteSale,

@@ -235,11 +235,24 @@ function ProductRow({
           {!product.isActive && <Badge tone="neutral">موقوف</Badge>}
         </div>
         <div className="text-sm text-primary font-extrabold">
-          {formatMoney(product.price)}
-          {product.cost != null && (
-            <span className="text-muted-foreground font-normal text-xs mr-2">
-              (تكلفة {product.cost.toFixed(2)})
-            </span>
+          {product.isOpenPrice ? (
+            <>
+              سعر مفتوح
+              {product.price > 0 && (
+                <span className="text-muted-foreground font-normal text-xs mr-2">
+                  (مقترح {product.price.toFixed(2)})
+                </span>
+              )}
+            </>
+          ) : (
+            <>
+              {formatMoney(product.price)}
+              {product.cost != null && (
+                <span className="text-muted-foreground font-normal text-xs mr-2">
+                  (تكلفة {product.cost.toFixed(2)})
+                </span>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -261,6 +274,60 @@ function ProductRow({
   );
 }
 
+/** صف اختيار (checkbox) بنفس ستايل النموذج */
+function CheckRow({
+  checked,
+  onChange,
+  label,
+  hint,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint?: string;
+}) {
+  return (
+    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+      <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center mt-0.5">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          className="peer absolute inset-0 z-10 cursor-pointer opacity-0"
+        />
+        <span
+          className={cn(
+            "pointer-events-none flex h-5 w-5 items-center justify-center rounded-[6px] border transition-colors",
+            checked
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-input bg-card"
+          )}
+        >
+          {checked && (
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
+              <path
+                d="M2.5 6.2L4.8 8.5L9.5 3.5"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+        </span>
+      </span>
+      <span>
+        <span className="font-semibold text-[15px]">{label}</span>
+        {hint && (
+          <span className="block text-xs text-muted-foreground font-normal mt-0.5">
+            {hint}
+          </span>
+        )}
+      </span>
+    </label>
+  );
+}
+
 function ProductModal({
   open,
   onClose,
@@ -278,6 +345,7 @@ function ProductModal({
   const [price, setPrice] = useState("");
   const [cost, setCost] = useState("");
   const [isActive, setIsActive] = useState(true);
+  const [isOpenPrice, setIsOpenPrice] = useState(false);
 
   // إعادة التهيئة عند الفتح
   const [lastOpen, setLastOpen] = useState(false);
@@ -286,21 +354,25 @@ function ProductModal({
     if (open) {
       setName(editing?.name ?? "");
       setCategoryId(editing?.categoryId ?? categories[0]?.id ?? "");
-      setPrice(editing ? String(editing.price) : "");
+      setPrice(editing && editing.price > 0 ? String(editing.price) : "");
       setCost(editing?.cost != null ? String(editing.cost) : "");
       setIsActive(editing?.isActive ?? true);
+      setIsOpenPrice(editing?.isOpenPrice ?? false);
     }
   }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!name.trim() || !price || !categoryId) return;
+    // السعر مطلوب فقط للمنتجات ثابتة السعر
+    if (!name.trim() || !categoryId || (!isOpenPrice && !price)) return;
     onSubmit({
       name: name.trim(),
       categoryId,
-      price: +price,
-      cost: cost ? +cost : undefined,
+      price: price ? +price : 0,
+      // المنتجات مفتوحة السعر بدون تكلفة (إيراد فقط)
+      cost: !isOpenPrice && cost ? +cost : undefined,
       isActive,
+      isOpenPrice,
     });
   }
 
@@ -336,9 +408,20 @@ function ProductModal({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className={cn("grid gap-3", isOpenPrice ? "grid-cols-1" : "grid-cols-2")}>
           <div>
-            <Label htmlFor="pprice">سعر البيع ({CURRENCY})</Label>
+            <Label htmlFor="pprice">
+              {isOpenPrice ? (
+                <>
+                  سعر مقترح ({CURRENCY}){" "}
+                  <span className="text-muted-foreground font-normal">
+                    (اختياري)
+                  </span>
+                </>
+              ) : (
+                <>سعر البيع ({CURRENCY})</>
+              )}
+            </Label>
             <Input
               id="pprice"
               type="number"
@@ -349,56 +432,38 @@ function ProductModal({
               placeholder="0.50"
             />
           </div>
-          <div>
-            <Label htmlFor="pcost">
-              التكلفة{" "}
-              <span className="text-muted-foreground font-normal">(اختياري)</span>
-            </Label>
-            <Input
-              id="pcost"
-              type="number"
-              step="0.05"
-              min="0"
-              value={cost}
-              onChange={(e) => setCost(e.target.value)}
-              placeholder="0.30"
-            />
-          </div>
+          {/* التكلفة مش منطقية للسعر المفتوح — بنتابع الإيراد بس */}
+          {!isOpenPrice && (
+            <div>
+              <Label htmlFor="pcost">
+                التكلفة{" "}
+                <span className="text-muted-foreground font-normal">(اختياري)</span>
+              </Label>
+              <Input
+                id="pcost"
+                type="number"
+                step="0.05"
+                min="0"
+                value={cost}
+                onChange={(e) => setCost(e.target.value)}
+                placeholder="0.30"
+              />
+            </div>
+          )}
         </div>
 
-        <label className="flex items-center gap-2.5 cursor-pointer select-none">
-          <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center">
-            <input
-              type="checkbox"
-              checked={isActive}
-              onChange={(e) => setIsActive(e.target.checked)}
-              className="peer absolute inset-0 z-10 cursor-pointer opacity-0"
-            />
-            <span
-              className={cn(
-                "pointer-events-none flex h-5 w-5 items-center justify-center rounded-[6px] border transition-colors",
-                isActive
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-input bg-card"
-              )}
-            >
-              {isActive && (
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
-                  <path
-                    d="M2.5 6.2L4.8 8.5L9.5 3.5"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-              )}
-            </span>
-          </span>
-          <span className="font-semibold text-[15px]">
-            منتج فعّال (يظهر بصفحة البيع)
-          </span>
-        </label>
+        <CheckRow
+          checked={isOpenPrice}
+          onChange={setIsOpenPrice}
+          label="سعر مفتوح (تحدد المبلغ وقت البيع)"
+          hint="للبهارات والمكسرات — بينفتح نقّاش أرقام لما تضغط عليه بصفحة البيع"
+        />
+
+        <CheckRow
+          checked={isActive}
+          onChange={setIsActive}
+          label="منتج فعّال (يظهر بصفحة البيع)"
+        />
 
         <div className="flex gap-2 pt-2">
           <Button

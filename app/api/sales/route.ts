@@ -24,6 +24,22 @@ async function customerBalance(
   return +Number(data?.balance ?? 0).toFixed(2);
 }
 
+/**
+ * حدود منطقية لـ createdAt الجاي من العميل:
+ * لا نقبل مستقبل أبعد من ٥ دقائق، ولا ماضٍ أبعد من ٧ أيام.
+ * لو خارج النطاق نستخدم now() بلا رفض — أهم من دقة الوقت أن لا نضيّع فاتورة.
+ */
+function sanitizeClientCreatedAt(iso?: string): string | undefined {
+  if (!iso) return undefined;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return undefined;
+  const now = Date.now();
+  const FIVE_MIN = 5 * 60 * 1000;
+  const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+  if (t > now + FIVE_MIN || t < now - SEVEN_DAYS) return undefined;
+  return new Date(t).toISOString();
+}
+
 export async function GET(req: Request) {
   if (!(await isAuthed())) return unauthorized();
   const supabase = getSupabase();
@@ -97,8 +113,25 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-  const { items, paymentStatus, paymentMethod, useWallet, customerName, note } =
-    parsed.data;
+  const {
+    items,
+    paymentStatus,
+    paymentMethod,
+    useWallet,
+    customerName,
+    note,
+    id: clientId,
+    createdAt: clientCreatedAt,
+    offline,
+  } = parsed.data;
+
+  // الأوفلاين ما بيدعم السحب من الرصيد (الرصيد بيتحرك مع الوقت)
+  if (offline && useWallet) {
+    return NextResponse.json(
+      { message: "الدفع من الرصيد غير متاح للفواتير الأوفلاين" },
+      { status: 400 }
+    );
+  }
 
   // الدين أو السحب من الرصيد لازم اسم زبون معروف
   if ((paymentStatus === "debt" || useWallet) && !customerName?.trim()) {
@@ -114,8 +147,8 @@ export async function POST(req: Request) {
 
   const supabase = getSupabase();
 
-  // بناء البنود بأسعار من الداتا بيز (ما نثق بأسعار العميل — إلا مفتوحة السعر)
-  const built = await buildSaleItems(supabase, items);
+  // بناء البنود — أونلاين: أسعار من DB. أوفلاين: نثق بأسعار العميل (دفع فعلاً).
+  const built = await buildSaleItems(supabase, items, { offline: !!offline });
   if (!built.ok) {
     return NextResponse.json({ message: built.message }, { status: 400 });
   }
@@ -138,22 +171,46 @@ export async function POST(req: Request) {
   const cashPaidNow = finalStatus === "paid" && remainder > 0;
   const finalMethod = cashPaidNow ? paymentMethod ?? "cash" : null;
 
+  // وقت البيع — للأوفلاين نثق بساعة الجهاز ضمن نطاق منطقي؛ غير هيك default now()
+  const safeCreatedAt = sanitizeClientCreatedAt(clientCreatedAt);
+  const insertedCreatedAt = safeCreatedAt ?? new Date().toISOString();
+  const syncedAt = offline ? new Date().toISOString() : null;
+
+  // upsert مع onConflict:id — إعادة إرسال نفس الـ id (لو الرد ضاع) بترجع الصف الأصلي
+  const row = {
+    ...(clientId ? { id: clientId } : {}),
+    items: saleItems,
+    total,
+    walletPaid,
+    paymentStatus: finalStatus,
+    paymentMethod: finalMethod,
+    customerId: customerId ?? null,
+    customerName: trimmedName ?? null,
+    note: note?.trim() || null,
+    paidAt: finalStatus === "paid" ? insertedCreatedAt : null,
+    createdAt: insertedCreatedAt,
+    syncedAt,
+  };
+
   const { data: sale, error } = await supabase
     .from("sales")
-    .insert({
-      items: saleItems,
-      total,
-      walletPaid,
-      paymentStatus: finalStatus,
-      paymentMethod: finalMethod,
-      customerId: customerId ?? null,
-      customerName: trimmedName ?? null,
-      note: note?.trim() || null,
-      paidAt: finalStatus === "paid" ? new Date().toISOString() : null,
-    })
+    .upsert(row, { onConflict: "id", ignoreDuplicates: true })
     .select()
-    .single();
+    .maybeSingle();
+
   if (error) return NextResponse.json({ message: error.message }, { status: 500 });
+
+  // الـ upsert مع ignoreDuplicates بيرجع null لو الـ id موجود مسبقاً
+  // بهالحالة نجيب الصف الأصلي ونرجعه — العميل ما بيحس بفرق (idempotent)
+  if (!sale && clientId) {
+    const { data: existing, error: getErr } = await supabase
+      .from("sales")
+      .select("*")
+      .eq("id", clientId)
+      .single();
+    if (getErr) return NextResponse.json({ message: getErr.message }, { status: 500 });
+    return NextResponse.json(existing, { status: 200 });
+  }
 
   return NextResponse.json(sale, { status: 201 });
 }

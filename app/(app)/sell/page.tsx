@@ -4,7 +4,6 @@ import { CustomerNameInput } from "@/components/CustomerNameInput";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Label, Textarea } from "@/components/ui/Input";
-import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
 import { CURRENCY } from "@/lib/config";
 import { customerNameKey } from "@/lib/customer-name";
@@ -12,6 +11,7 @@ import { formatMoney } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/payment-method";
 import { PaymentMethodLogo } from "@/components/PaymentMethodBadge";
 import { useStore } from "@/lib/store";
+import { useOnline } from "@/lib/connectivity";
 import { OpenPriceModal } from "@/components/OpenPriceModal";
 import type { CartLine, PaymentMethod, PaymentStatus, Product } from "@/lib/types";
 import { lineSubtotal, lineUnitPrice } from "@/lib/types";
@@ -32,14 +32,13 @@ import { useEffect, useMemo, useState } from "react";
 type PayMethod = "paid" | "debt" | "wallet";
 
 export default function SellPage() {
-  const { categories, customers, balances, addSale } = useStore();
+  const { categories, customers, balances, products, addSale } = useStore();
   const toast = useToast();
+  const isOnline = useOnline();
 
   const [activeCat, setActiveCat] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [filtered, setFiltered] = useState<Product[]>([]);
-  const [productsLoading, setProductsLoading] = useState(true);
   const [cart, setCart] = useState<CartLine[]>([]);
   // نقّاش السعر المفتوح — lineId=null يعني سطر جديد، وإلا تعديل سطر موجود
   const [priceModal, setPriceModal] = useState<{
@@ -60,32 +59,17 @@ export default function SellPage() {
     return () => clearTimeout(t);
   }, [search]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const params = new URLSearchParams({ isActive: "true" });
-    if (activeCat !== "all") params.set("categoryId", activeCat);
-    if (debouncedSearch) params.set("q", debouncedSearch);
-
-    setProductsLoading(true);
-    fetch(`/api/products?${params}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error("فشل تحميل المنتجات");
-        return res.json() as Promise<Product[]>;
-      })
-      .then((data) => {
-        if (!cancelled) setFiltered(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {
-        if (!cancelled) setFiltered([]);
-      })
-      .finally(() => {
-        if (!cancelled) setProductsLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeCat, debouncedSearch]);
+  // فلترة محلية من store.products — نفس منطق /api/products (isActive/categoryId/q)
+  // بدون fetch شبكة → أسرع أونلاين وشغّال أوفلاين تلقائياً.
+  const filtered = useMemo<Product[]>(() => {
+    const q = debouncedSearch.toLowerCase();
+    return products.filter((p) => {
+      if (!p.isActive) return false;
+      if (activeCat !== "all" && p.categoryId !== activeCat) return false;
+      if (q && !p.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [products, activeCat, debouncedSearch]);
 
   const total = useMemo(
     () => +cart.reduce((s, l) => s + lineSubtotal(l), 0).toFixed(2),
@@ -100,7 +84,8 @@ export default function SellPage() {
     return customers.find((c) => customerNameKey(c.name) === key) ?? null;
   }, [customerName, customers]);
   const balance = selectedCustomer ? balances[selectedCustomer.id] ?? 0 : 0;
-  const canUseWallet = balance > 0;
+  // الرصيد معطّل أوفلاين — بيتغيّر مع الوقت ومحتاج مصدر واحد للحقيقة
+  const canUseWallet = balance > 0 && isOnline;
   // لو اختار «من الرصيد» ثم صار الزبون بدون رصيد، بنعامله كأنه كاش تلقائياً
   const method: PayMethod =
     payment === "wallet" && !canUseWallet ? "paid" : payment;
@@ -206,7 +191,7 @@ export default function SellPage() {
 
     setSaving(true);
     try {
-      await addSale({
+      const result = await addSale({
         lines: cart,
         paymentStatus: apiStatus,
         // الوسيلة تُرسل فقط لما في تحصيل نقدي الآن (السيرفر بيحسمها نهائياً)
@@ -217,7 +202,13 @@ export default function SellPage() {
       });
 
       let msg: string;
-      if (useWallet) {
+      if (result.offline) {
+        // كل الفواتير الأوفلاين مدفوع/دين (الرصيد معطّل بدون نت)
+        msg =
+          method === "debt"
+            ? `✓ تم تسجيل دين على ${label} — سيُرفع أول ما يعود النت`
+            : `✓ تم البيع — سيُرفع أول ما يعود النت (${formatMoney(total)})`;
+      } else if (useWallet) {
         if (remainder <= 0) {
           msg = `تم الدفع من رصيد ${label} — ${formatMoney(total)}`;
         } else if (apiStatus === "debt") {
@@ -275,20 +266,7 @@ export default function SellPage() {
         </div>
 
         {/* شبكة المنتجات */}
-        {productsLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div
-                key={i}
-                className="bg-card border border-border rounded-[var(--radius)] p-3 space-y-2"
-              >
-                <Skeleton className="h-10 w-10 mx-auto rounded-lg" />
-                <Skeleton className="h-4 w-3/4 mx-auto" />
-                <Skeleton className="h-4 w-1/2 mx-auto" />
-              </div>
-            ))}
-          </div>
-        ) : filtered.length === 0 ? (
+        {filtered.length === 0 ? (
           <div className="text-center text-muted-foreground py-16">
             ما في منتجات مطابقة
           </div>

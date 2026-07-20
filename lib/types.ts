@@ -54,6 +54,8 @@ export interface SaleItem {
   price: number;
   quantity: number;
   subtotal: number;
+  /** سعر الكتالوج وقت الرفع — يُملأ فقط لو سعر البيع الأوفلاين خالف الكتالوج */
+  catalogPriceAtSync?: number;
 }
 
 export interface Sale {
@@ -70,6 +72,8 @@ export interface Sale {
   note?: string;
   createdAt: string;
   paidAt?: string; // يُملأ لما الدين يتسدّد
+  /** وقت الاستقبال على السيرفر — يُملأ للفواتير المرفوعة من الأوفلاين */
+  syncedAt?: string | null;
 }
 
 /** شحنة رصيد لزبون — مصاري مدفوعة مقدّماً (أمانة) */

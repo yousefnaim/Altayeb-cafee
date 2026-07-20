@@ -25,5 +25,8 @@ export default async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\.svg).*)"],
+  // استثنِ ملفات PWA (sw/manifest/icons) عشان تنجح حتى بلا جلسة
+  matcher: [
+    "/((?!api|_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|icons/|.*\\.svg).*)",
+  ],
 };

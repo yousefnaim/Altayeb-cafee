@@ -20,7 +20,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ar" dir="rtl" className={`${plex.variable} h-full`}>
-      <body className="min-h-full">{children}</body>
+      {/* suppressHydrationWarning: بعض إضافات المتصفح (زي ColorZilla) بتحقن
+          attributes على <body> قبل ما React يعمل hydrate */}
+      <body className="min-h-full" suppressHydrationWarning>
+        {children}
+      </body>
     </html>
   );
 }

@@ -30,8 +30,9 @@ export const customerInput = z.object({
 });
 
 // البيع: العميل يرسل المنتجات والكميات — السيرفر يحسب الأسعار من الداتا بيز.
-// الاستثناء الوحيد: المنتجات مفتوحة السعر، بيتقبّل فيها price المُرسل (والسيرفر
-// بيتحقق إن المنتج فعلاً معلّم isOpenPrice قبل ما يعتمده).
+// الاستثناءات: (١) المنتجات مفتوحة السعر بيتقبّل فيها price المُرسل، (٢) الفواتير
+// المرفوعة من الأوفلاين بيتقبّل فيها unitPrice لأي منتج (لأن الزبون فعلاً دفع
+// المبلغ اللي شافه الكاشير وقتها، حتى لو انتغيّر سعر الكتالوج بعدها).
 export const saleInput = z.object({
   items: z
     .array(
@@ -39,6 +40,8 @@ export const saleInput = z.object({
         productId: z.string().min(1),
         quantity: z.number().int().min(1),
         price: z.number().nonnegative().optional(),
+        // سعر الوحدة وقت البيع الفعلي — يُستخدم فقط لو offline=true
+        unitPrice: z.number().nonnegative().optional(),
       })
     )
     .min(1, "لازم صنف واحد على الأقل"),
@@ -50,6 +53,12 @@ export const saleInput = z.object({
   useWallet: z.boolean().default(false),
   customerName: z.string().trim().optional(),
   note: z.string().trim().optional(),
+  // UUID مُولّد من العميل — يخلي إعادة الإرسال آمنة (upsert onConflict:id)
+  id: z.string().uuid().optional(),
+  // وقت البيعة الفعلي على الجهاز (ISO) — السيرفر بيحد النطاق
+  createdAt: z.string().datetime().optional(),
+  // علم إن الفاتورة رُفعت من طابور الأوفلاين
+  offline: z.boolean().optional(),
 });
 
 // تسديد ديون زبون (كامل أو جزئي) — FIFO على الفواتير الأقدم

@@ -18,6 +18,16 @@ import type {
   Product,
   Sale,
 } from "./types";
+import {
+  enqueueSale,
+  readSnapshot,
+  requestPersistentStorage,
+  saveSnapshot,
+  type OutboxPayload,
+} from "./offline-db";
+import { connectivity } from "./connectivity";
+import { syncEngine } from "./sync-engine";
+import { lineUnitPrice, lineSubtotal } from "./types";
 
 /** نتيجة شحن الرصيد — كم دين انسدّد تلقائياً والرصيد الجديد */
 export interface DepositResult {
@@ -47,8 +57,8 @@ interface StoreValue {
     amount: number,
     note?: string
   ) => Promise<void>;
-  // مبيعات
-  addSale: (input: NewSaleInput) => Promise<void>;
+  // مبيعات — بترجع علم يبيّن هل رُفعت لحظياً ولا اتحطّت في outbox
+  addSale: (input: NewSaleInput) => Promise<{ offline: boolean }>;
   updateSale: (id: string, input: NewSaleInput) => Promise<void>;
   deleteSale: (id: string) => Promise<void>;
   settleCustomerDebt: (
@@ -162,9 +172,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setBalances(map);
   }, []);
 
-  // التحميل الأولي
+  // التحميل الأولي — أونلاين من السيرفر، ولو فشل نستعمل snapshot أوفلاين
   useEffect(() => {
     (async () => {
+      // خزّن دائم عشان المتصفح ما يمسح الطابور تلقائياً
+      requestPersistentStorage();
+
       try {
         await Promise.all([
           loadCategories(),
@@ -173,13 +186,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           loadSales(),
           loadBalances(),
         ]);
+        // خزّن snapshot خفيف لصفحة البيع الأوفلاين
+        // (بيقرأ الحالة الحالية من الـ state الجديد بعد ما ثبتت setter-ات React)
       } catch {
-        setError("تعذّر تحميل البيانات — تأكد من إعداد قاعدة البيانات");
+        // فشل التحميل من السيرفر — جرّب snapshot المحلي عشان /sell يشتغل أوفلاين
+        const snap = await readSnapshot();
+        if (snap) {
+          setCategories(snap.categories);
+          setProducts(snap.products);
+          setCustomers(snap.customers);
+          setBalances(snap.balances);
+          // ما بنعبّي sales لأن التقارير محتاجة نت أصلاً
+        } else {
+          setError("تعذّر تحميل البيانات — تأكد من إعداد قاعدة البيانات");
+        }
       } finally {
         setLoading(false);
       }
     })();
   }, [loadCategories, loadProducts, loadCustomers, loadSales, loadBalances]);
+
+  // كلما اتحدّثت المنتجات/الفئات/الزبائن/الأرصدة، نحدّث snapshot الأوفلاين
+  useEffect(() => {
+    if (loading) return;
+    if (products.length === 0 && categories.length === 0) return;
+    saveSnapshot({ products, categories, customers, balances });
+  }, [products, categories, customers, balances, loading]);
 
   const addLegacyDebt = useCallback(
     async (customerName: string, amount: number, note?: string) => {
@@ -190,21 +222,114 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addSale = useCallback(
-    async (input: NewSaleInput) => {
-      await mutate("/api/sales", "POST", {
+    async (input: NewSaleInput): Promise<{ offline: boolean }> => {
+      const id = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+
+      // للأونلاين: نبعت price (السيرفر بيعيد الحساب). للأوفلاين: unitPrice (نثق فيه).
+      const linesOnline = input.lines.map((l) => ({
+        productId: l.product.id,
+        quantity: l.quantity,
+        price: l.unitPrice, // للمنتجات مفتوحة السعر فقط
+      }));
+
+      // لو أونلاين — جرّب مباشرة مع timeout
+      if (connectivity.isOnline()) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 8_000);
+        try {
+          const res = await fetch("/api/sales", {
+            method: "POST",
+            headers: JSON_HEADERS,
+            body: JSON.stringify({
+              id,
+              createdAt,
+              items: linesOnline,
+              paymentStatus: input.paymentStatus,
+              paymentMethod: input.paymentMethod ?? null,
+              useWallet: input.useWallet ?? false,
+              customerName: input.customerName,
+              note: input.note,
+            }),
+            signal: ctrl.signal,
+          });
+          clearTimeout(timer);
+          if (res.ok) {
+            await Promise.all([loadSales(), loadCustomers(), loadBalances()]);
+            return { offline: false };
+          }
+          // 4xx غير 401 = خطأ منطقي، ارمِ فوراً — ما تخزّن في outbox
+          if (res.status !== 401 && res.status >= 400 && res.status < 500) {
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.message ?? "حدث خطأ");
+          }
+          if (res.status === 401) {
+            throw new Error("انتهت الجلسة — سجّل الدخول من جديد");
+          }
+          // 5xx → fallthrough للـ enqueue
+        } catch (err) {
+          clearTimeout(timer);
+          // AbortError أو شبكة → fallthrough. أخطاء منطقية → ارمِ.
+          const isNetworkError =
+            err instanceof DOMException ||
+            (err instanceof TypeError) ||
+            (err instanceof Error && err.name === "AbortError");
+          if (!isNetworkError) throw err;
+        }
+      }
+
+      // fallback أوفلاين — الرصيد معطّل هون (المرحلة ٢ بالخطة)
+      if (input.useWallet) {
+        throw new Error("الدفع من الرصيد غير متاح بدون نت");
+      }
+
+      const payload: OutboxPayload = {
+        id,
+        createdAt,
+        offline: true,
+        useWallet: false,
         items: input.lines.map((l) => ({
           productId: l.product.id,
           quantity: l.quantity,
-          // السعر يُرسل للمنتجات مفتوحة السعر فقط (السيرفر بيتحقق منها)
-          price: l.unitPrice,
+          unitPrice: lineUnitPrice(l),
         })),
         paymentStatus: input.paymentStatus,
         paymentMethod: input.paymentMethod ?? null,
-        useWallet: input.useWallet ?? false,
         customerName: input.customerName,
         note: input.note,
-      });
-      await Promise.all([loadSales(), loadCustomers(), loadBalances()]);
+      };
+
+      const stored = await enqueueSale(payload);
+      if (!stored) {
+        throw new Error("تعذّر حفظ الفاتورة محلياً");
+      }
+
+      // تحديث تفاؤلي للـ sales المحلية عشان تظهر بالواجهة فوراً
+      const optimistic: Sale = {
+        id,
+        items: input.lines.map((l) => ({
+          productId: l.product.id,
+          name: l.product.name,
+          price: lineUnitPrice(l),
+          quantity: l.quantity,
+          subtotal: lineSubtotal(l),
+        })),
+        total: input.lines.reduce((s, l) => s + lineSubtotal(l), 0),
+        walletPaid: 0,
+        paymentStatus: input.paymentStatus,
+        paymentMethod: input.paymentMethod ?? null,
+        customerName: input.customerName,
+        note: input.note,
+        createdAt,
+        syncedAt: null,
+      };
+      setSales((prev) => [optimistic, ...prev]);
+
+      // نبّه الرافع + حدّث العدّ
+      syncEngine.refreshCount();
+      syncEngine.trigger();
+
+      return { offline: true };
     },
     [loadSales, loadCustomers, loadBalances]
   );

@@ -98,6 +98,9 @@ alter table sales add column if not exists "cashPayments" jsonb not null default
 alter table sales add column if not exists "paymentMethod" text
   check ("paymentMethod" is null or "paymentMethod" in ('cash','palpay','jawwal','bop'));
 
+-- وقت الاستقبال على السيرفر — يُملأ للفواتير المرفوعة من الأوفلاين (null للأونلاين)
+alter table sales add column if not exists "syncedAt" timestamptz;
+
 -- شحنات الرصيد (أمانة) — الرصيد نفسه محسوب لا مخزّن
 create table if not exists deposits (
   id           uuid primary key default gen_random_uuid(),

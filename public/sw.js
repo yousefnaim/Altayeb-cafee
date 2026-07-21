@@ -11,12 +11,7 @@ const SHELL_CACHE = `altayeb-shell-${VERSION}`;
 const STATIC_CACHE = `altayeb-static-${VERSION}`;
 const RUNTIME_CACHE = `altayeb-runtime-${VERSION}`;
 
-const SHELL_URLS = [
-  "/sell",
-  "/manifest.webmanifest",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-];
+const SHELL_URLS = ["/sell", "/manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

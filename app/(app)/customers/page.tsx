@@ -358,12 +358,8 @@ export default function CustomersPage() {
                       </div>
                     </div>
                     <div className="text-left">
-                      <div className="text-xs text-muted-foreground">
-                        إجمالي المشتريات
-                      </div>
-                      <div className="text-xl font-extrabold text-foreground">
-                        {formatMoney(c.totalSpent)}
-                      </div>
+
+
                     </div>
                     {c.balance > 0 && (
                       <div className="flex items-center gap-1.5 bg-success-bg text-success rounded-[var(--radius)] px-3 py-2 shrink-0">

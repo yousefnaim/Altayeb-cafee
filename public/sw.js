@@ -6,7 +6,9 @@
  * - غير هيك: network-first مع cache fallback.
  */
 
-const VERSION = "v1";
+// رفع الرقم بيمسح كل الكاشات القديمة عند التفعيل (شوف activate تحت).
+// ارفعه كل ما تتغيّر استراتيجية التخزين أو تعلق نسخة قديمة عند المستخدمين.
+const VERSION = "v2";
 const SHELL_CACHE = `altayeb-shell-${VERSION}`;
 const STATIC_CACHE = `altayeb-static-${VERSION}`;
 const RUNTIME_CACHE = `altayeb-runtime-${VERSION}`;

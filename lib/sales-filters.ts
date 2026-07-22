@@ -1,4 +1,4 @@
-import type { PaymentStatus } from "./types";
+import type { PaymentMethod, PaymentStatus } from "./types";
 
 /** توقيت الكافيه — الأردن ثابت على UTC+3 */
 const CAFE_TZ = "Asia/Amman";
@@ -44,10 +44,22 @@ export function dateRangeBounds(
 
 export interface SalesFilterValues {
   status?: PaymentStatus;
+  method?: PaymentMethod;
   q?: string;
   customerId?: string;
   start?: string;
   end?: string;
+}
+
+const METHODS: readonly PaymentMethod[] = ["cash", "palpay", "jawwal", "bop"];
+
+/** وسيلة الدفع من الـ query أو undefined لو غير معروفة */
+export function parsePaymentMethod(
+  raw: string | null
+): PaymentMethod | undefined {
+  return METHODS.includes(raw as PaymentMethod)
+    ? (raw as PaymentMethod)
+    : undefined;
 }
 
 export function parseSalesFilters(
@@ -57,6 +69,9 @@ export function parseSalesFilters(
 
   const status = searchParams.get("status");
   if (status === "paid" || status === "debt") f.status = status;
+
+  const method = parsePaymentMethod(searchParams.get("method"));
+  if (method) f.method = method;
 
   const q = searchParams.get("q")?.trim();
   if (q) f.q = q;

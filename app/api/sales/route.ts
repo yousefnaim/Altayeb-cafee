@@ -55,6 +55,13 @@ export async function GET(req: Request) {
       ? supabase.from("sales").select(select, opts)
       : supabase.from("sales").select(select);
     if (f.status) q = q.eq("paymentStatus", f.status);
+    // الفلترة بوسيلة الدفع تشمل الحالتين: بيع اندفع مباشرة بالوسيلة،
+    // أو فاتورة دين اتسدّدت لاحقاً فيها (مسجّلة في cashPayments).
+    if (f.method) {
+      q = q.or(
+        `paymentMethod.eq.${f.method},cashPayments.cs.[{"method":"${f.method}"}]`
+      );
+    }
     if (f.q) q = q.ilike("customerName", `%${escapeLike(f.q)}%`);
     if (f.customerId) q = q.eq("customerId", f.customerId);
     if (f.start) q = q.gte("createdAt", f.start);
@@ -71,6 +78,7 @@ export async function GET(req: Request) {
         .range(pp.skip, pp.skip + pp.limit - 1),
       supabase.rpc("sales_totals", {
         p_status: f.status ?? null,
+        p_method: f.method ?? null,
         p_q: f.q ?? null,
         p_customer_id: f.customerId ?? null,
         p_start: f.start ?? null,

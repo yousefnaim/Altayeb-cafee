@@ -10,13 +10,26 @@ import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { singlePaymentMethod } from "@/lib/cash-payments";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import type { PaymentStatus, Sale } from "@/lib/types";
+import { PAYMENT_METHODS } from "@/lib/payment-method";
+import type { PaymentMethod, PaymentStatus, Sale } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type StatusFilter = "all" | PaymentStatus;
 type RangeFilter = "all" | "today" | "7" | "30";
+type MethodFilter = "all" | PaymentMethod;
+
+const methodOptions: MethodFilter[] = [
+  "all",
+  ...PAYMENT_METHODS.map((m) => m.value),
+];
+const methodLabels: Record<MethodFilter, string> = {
+  all: "الكل",
+  ...(Object.fromEntries(
+    PAYMENT_METHODS.map((m) => [m.value, m.label])
+  ) as Record<PaymentMethod, string>),
+};
 
 const rangeLabels: Record<RangeFilter, string> = {
   all: "الكل",
@@ -44,6 +57,7 @@ export default function SalesPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [range, setRange] = useState<RangeFilter>("all");
+  const [method, setMethod] = useState<MethodFilter>("all");
   const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<Sale | null>(null);
   const [filtered, setFiltered] = useState<Sale[]>([]);
@@ -71,6 +85,10 @@ export default function SalesPage() {
     setRange(r);
     setPage(1);
   }
+  function changeMethod(m: MethodFilter) {
+    setMethod(m);
+    setPage(1);
+  }
   function changeSearch(v: string) {
     setSearch(v);
     setPage(1);
@@ -82,6 +100,7 @@ export default function SalesPage() {
     if (debouncedSearch) params.set("q", debouncedSearch);
     if (status !== "all") params.set("status", status);
     if (range !== "all") params.set("range", range);
+    if (method !== "all") params.set("method", method);
     params.set("page", String(page));
     params.set("limit", String(PAGE_SIZE));
 
@@ -112,15 +131,16 @@ export default function SalesPage() {
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, status, range, page, reloadKey]);
+  }, [debouncedSearch, status, range, method, page, reloadKey]);
 
   const exportParams = useMemo(() => {
     const p: Record<string, string> = {};
     if (debouncedSearch) p.q = debouncedSearch;
     if (status !== "all") p.status = status;
     if (range !== "all") p.range = range;
+    if (method !== "all") p.method = method;
     return p;
-  }, [debouncedSearch, status, range]);
+  }, [debouncedSearch, status, range, method]);
 
   return (
     <div className="space-y-5">
@@ -157,6 +177,13 @@ export default function SalesPage() {
             value={range}
             onChange={changeRange}
             render={(o) => rangeLabels[o]}
+          />
+          <FilterGroup
+            label="طريقة الدفع"
+            options={methodOptions}
+            value={method}
+            onChange={changeMethod}
+            render={(o) => methodLabels[o]}
           />
         </div>
       </Card>

@@ -36,7 +36,7 @@ export function PaymentMethodLogo({
 
   if (fill) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element — صور محلية بسيطة، بلا next/image
+      // eslint-disable-next-line @next/next/no-img-element -- صور محلية بسيطة، بلا next/image
       <img
         src={meta.logo}
         alt={meta.label}
@@ -47,7 +47,7 @@ export function PaymentMethodLogo({
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element — صور محلية بسيطة، بلا next/image
+    // eslint-disable-next-line @next/next/no-img-element -- صور محلية بسيطة، بلا next/image
     <img
       src={meta.logo}
       alt={meta.label}

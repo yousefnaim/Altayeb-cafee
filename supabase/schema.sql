@@ -94,6 +94,9 @@ alter table sales add column if not exists "cashPaid" double precision not null 
 
 alter table sales add column if not exists "cashPayments" jsonb not null default '[]'::jsonb;
 
+-- فلترة سجل المبيعات بوسيلة الدفع بتفحص الدفعات كمان (jsonb containment)
+create index if not exists sales_cashpay_idx on sales using gin ("cashPayments" jsonb_path_ops);
+
 -- ترقية جداول موجودة مسبقاً: أضف عمود طريقة الدفع لو مش موجود (idempotent)
 alter table sales add column if not exists "paymentMethod" text
   check ("paymentMethod" is null or "paymentMethod" in ('cash','palpay','jawwal','bop'));
@@ -173,8 +176,12 @@ left join (
 
 -- ==================== مجاميع المبيعات (Function) ==========================
 -- تُستخدم في فرع الصفحات بـ /api/sales
+-- النسخة القديمة (بلا p_method) تُحذف عشان ما يصير overload غامض
+drop function if exists sales_totals(text, text, uuid, timestamptz, timestamptz);
+
 create or replace function sales_totals(
   p_status      text        default null,
+  p_method      text        default null,
   p_q           text        default null,
   p_customer_id uuid        default null,
   p_start       timestamptz default null,
@@ -190,6 +197,11 @@ language sql stable as $$
     ), 0) as "totalPaid"
   from sales
   where (p_status is null or "paymentStatus" = p_status)
+    -- وسيلة الدفع: بيع اندفع فيها مباشرة، أو دين اتسدّد فيها لاحقاً
+    and (p_method is null
+         or "paymentMethod" = p_method
+         or "cashPayments" @> jsonb_build_array(
+              jsonb_build_object('method', p_method)))
     and (p_q is null or "customerName" ilike '%' || p_q || '%')
     and (p_customer_id is null or "customerId" = p_customer_id)
     and (p_start is null or "createdAt" >= p_start)

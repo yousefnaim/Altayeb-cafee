@@ -15,6 +15,7 @@ import {
   Menu,
   Package,
   Receipt,
+  Settings,
   ShoppingBag,
   ShoppingCart,
   Users,
@@ -37,7 +38,11 @@ const navItems = [
   { href: "/inventory", label: "المخزن", icon: Warehouse },
   { href: "/sales", label: "سجل المبيعات", icon: Receipt },
   { href: "/stats", label: "الإحصائيات", icon: BarChart3 },
+  { href: "/settings", label: "الإعدادات", icon: Settings },
 ];
+
+// صفحات ما بتقرأ من الـ store — بتنعرض فوراً بلا انتظار تحميل البيانات
+const STORE_FREE_PAGES = new Set(["/settings"]);
 
 const pageTitles: Record<string, string> = {
   "/": "الرئيسية",
@@ -49,6 +54,7 @@ const pageTitles: Record<string, string> = {
   "/inventory": "المخزن",
   "/sales": "سجل المبيعات",
   "/stats": "الإحصائيات",
+  "/settings": "الإعدادات",
 };
 
 function SidebarContent({
@@ -308,6 +314,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 function MainContent({ children }: { children: ReactNode }) {
   const { loading, error } = useStore();
   const pathname = usePathname();
+
+  if (STORE_FREE_PAGES.has(pathname)) return <>{children}</>;
 
   if (error) {
     return (

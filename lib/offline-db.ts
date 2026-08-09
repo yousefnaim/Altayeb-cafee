@@ -235,6 +235,27 @@ export async function updateSale(
   }
 }
 
+/**
+ * يمسح كل النسخة المحلية (snapshot + outbox) — يُستدعى بعد تصفير بيانات
+ * السيرفر عشان ما يرجع الطابور يرفع فواتير محذوفة ولا تظهر بيانات قديمة.
+ */
+export async function clearLocalData(): Promise<boolean> {
+  const db = await openDB();
+  if (!db) return false;
+  try {
+    const tx = db.transaction([SNAPSHOT_STORE, OUTBOX_STORE], "readwrite");
+    tx.objectStore(SNAPSHOT_STORE).clear();
+    tx.objectStore(OUTBOX_STORE).clear();
+    return await new Promise<boolean>((resolve) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** يطلب تخزيناً دائماً — يقلل احتمال أن يمسح المتصفح البيانات تلقائياً */
 export async function requestPersistentStorage(): Promise<boolean> {
   if (typeof navigator === "undefined" || !navigator.storage?.persist) {

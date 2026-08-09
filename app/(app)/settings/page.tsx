@@ -34,7 +34,7 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      <ResetDataModal open={resetOpen} onClose={() => setResetOpen(false)} />
+      {resetOpen && <ResetDataModal onClose={() => setResetOpen(false)} />}
     </div>
   );
 }

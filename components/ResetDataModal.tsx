@@ -11,7 +11,6 @@ import { AlertTriangle, CloudOff, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 interface Props {
-  open: boolean;
   onClose: () => void;
 }
 
@@ -32,8 +31,9 @@ const KEPT: { key: string; label: string }[] = [
 /**
  * تصفير بيانات التشغيل — بيمسح المبيعات والزبائن والديون والوارد والمواد،
  * وبيبقّي المنتجات والفئات. الحذف نهائي وما إله رجعة.
+ * الأب بيركّبها عند الفتح فقط، فالحقول بتبدأ فاضية كل مرة.
  */
-export function ResetDataModal({ open, onClose }: Props) {
+export function ResetDataModal({ onClose }: Props) {
   const toast = useToast();
   const { pending, failed } = useSyncCounts();
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
@@ -44,9 +44,6 @@ export function ResetDataModal({ open, onClose }: Props) {
   const unsynced = pending + failed;
 
   useEffect(() => {
-    if (!open) return;
-    setConfirm("");
-    setCounts(null);
     let alive = true;
     fetch("/api/admin/reset")
       .then((res) => (res.ok ? res.json() : null))
@@ -59,7 +56,7 @@ export function ResetDataModal({ open, onClose }: Props) {
     return () => {
       alive = false;
     };
-  }, [open]);
+  }, []);
 
   const phraseOk = confirm.trim() === RESET_CONFIRM_PHRASE;
   const blocked = unsynced > 0;
@@ -88,7 +85,7 @@ export function ResetDataModal({ open, onClose }: Props) {
   }
 
   return (
-    <Modal open={open} onClose={busy ? () => {} : onClose} title="حذف البيانات">
+    <Modal open onClose={busy ? () => {} : onClose} title="حذف البيانات">
       <div className="space-y-4">
         <div className="flex gap-3 rounded-[var(--radius)] bg-danger-bg p-3.5">
           <AlertTriangle className="text-danger shrink-0 mt-0.5" size={20} />
